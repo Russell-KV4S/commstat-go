@@ -1,0 +1,669 @@
+import 'dart:async';
+
+import 'package:file_selector/file_selector.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'directed_follower.dart';
+import 'directed_log_screen.dart';
+import 'field_log.dart';
+import 'js8_client.dart';
+import 'news_marquee.dart';
+import 'operator_screen.dart';
+import 'privacy_screen.dart';
+import 'report_form.dart';
+import 'speed_control.dart';
+import 'station_map.dart';
+import 'station_session.dart';
+import 'statrep.dart';
+import 'traffic.dart';
+
+void main() => runApp(const CommStatGo());
+
+class CommStatGo extends StatelessWidget {
+  const CommStatGo({super.key});
+
+  ThemeData _theme(Brightness brightness) {
+    final scheme = ColorScheme.fromSeed(
+      seedColor: const Color(0xff247264),
+      brightness: brightness,
+    );
+    return ThemeData(
+      colorScheme: scheme,
+      scaffoldBackgroundColor: scheme.surface,
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: scheme.surfaceContainerLow,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+      cardTheme: CardThemeData(
+        color: scheme.surfaceContainerLow,
+        elevation: 0,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        margin: EdgeInsets.zero,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'CommStat Go',
+    debugShowCheckedModeBanner: false,
+    theme: _theme(Brightness.light),
+    darkTheme: _theme(Brightness.dark),
+    home: const FieldScreen(),
+  );
+}
+
+enum _FieldAction { directedLog, operator, privacy }
+
+class FieldScreen extends StatefulWidget {
+  const FieldScreen({super.key});
+
+  @override
+  State<FieldScreen> createState() => _FieldScreenState();
+}
+
+class _FieldScreenState extends State<FieldScreen> {
+  final _session = StationSession();
+  late final _directed = DirectedFollower(_session);
+  late final AppLifecycleListener _lifecycle;
+  late final _headlines = NewsMarquee(_session.log);
+  late final StreamSubscription<void> _updates;
+  Timer? _refreshTimer;
+  late Future<List<TrafficEntry>> _entries;
+  TrafficKind? _filter;
+  var _page = 0;
+  var _limit = 50;
+  bool _importing = false;
+
+  TrafficKind? get _activeFilter => _page == 1 ? TrafficKind.report : _filter;
+
+  @override
+  void initState() {
+    super.initState();
+    _entries = _read();
+    _updates = _session.changes.listen((_) {
+      _refreshTimer ??= Timer(const Duration(milliseconds: 220), () {
+        _refreshTimer = null;
+        if (mounted) _refresh();
+      });
+    });
+    _lifecycle = AppLifecycleListener(
+      onStateChange: (state) =>
+          _directed.setActive(state == AppLifecycleState.resumed),
+    );
+    final state = WidgetsBinding.instance.lifecycleState;
+    _directed.setActive(state == null || state == AppLifecycleState.resumed);
+    unawaited(_session.initialize());
+    unawaited(_directed.initialize());
+    unawaited(_headlines.initialize());
+  }
+
+  Future<List<TrafficEntry>> _read() =>
+      _session.log.entries(kind: _activeFilter, limit: _limit + 1);
+
+  void _refresh({bool reset = false}) => setState(() {
+    if (reset) _limit = 50;
+    _entries = _read();
+  });
+
+  @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    unawaited(_updates.cancel());
+    _lifecycle.dispose();
+    _directed.dispose();
+    _headlines.dispose();
+    _session.dispose();
+    super.dispose();
+  }
+
+  Future<void> _compose() async {
+    final result = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(builder: (_) => ReportForm(session: _session)),
+    );
+    if (!mounted || result == null) return;
+    setState(() {
+      _page = 1;
+      _limit = 50;
+      _entries = _read();
+    });
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result)));
+  }
+
+  Future<void> _importDirected() async {
+    if (_importing) return;
+    setState(() => _importing = true);
+    try {
+      final file = await openFile(
+        acceptedTypeGroups: [
+          const XTypeGroup(
+            label: 'JS8Call text log',
+            extensions: ['txt'],
+            mimeTypes: ['text/plain'],
+            uniformTypeIdentifiers: ['public.plain-text'],
+          ),
+        ],
+      );
+      if (file == null || !mounted) return;
+      final result = await _session.importDirected(file.openRead());
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'DIRECTED.TXT · ${result.added} added, ${result.duplicates} already logged, ${result.skipped} skipped',
+          ),
+        ),
+      );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Could not finish importing. Choose the file again to resume.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _importing = false);
+    }
+  }
+
+  void _fieldAction(_FieldAction action) {
+    switch (action) {
+      case _FieldAction.directedLog:
+        Navigator.push<void>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => DirectedLogScreen(
+              follower: _directed,
+              importCopy: _importDirected,
+            ),
+          ),
+        );
+      case _FieldAction.operator:
+        Navigator.push<void>(
+          context,
+          MaterialPageRoute(builder: (_) => OperatorScreen(session: _session)),
+        );
+      case _FieldAction.privacy:
+        Navigator.push<void>(
+          context,
+          MaterialPageRoute(builder: (_) => const PrivacyScreen()),
+        );
+    }
+  }
+
+  Future<void> _connection() async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _ConnectionDialog(session: _session),
+    );
+  }
+
+  void _openNews() => Navigator.push<void>(
+    context,
+    MaterialPageRoute(builder: (_) => NewsScreen(news: _headlines)),
+  );
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _session,
+    builder: (context, _) {
+      final scheme = Theme.of(context).colorScheme;
+      final state = _session.client.state;
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text(
+            'CommStat Go',
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
+          actions: [
+            IconButton(
+              tooltip: 'Headline feed',
+              onPressed: _openNews,
+              icon: const Icon(Icons.newspaper_outlined),
+            ),
+            IconButton(
+              tooltip: 'Connection settings',
+              onPressed: _session.initialized ? _connection : null,
+              icon: const Icon(Icons.settings_outlined),
+            ),
+            PopupMenuButton<_FieldAction>(
+              tooltip: 'Field tools',
+              enabled: _session.initialized,
+              onSelected: _fieldAction,
+              itemBuilder: (_) => [
+                const PopupMenuItem(
+                  value: _FieldAction.directedLog,
+                  child: Text('DIRECTED.TXT'),
+                ),
+                const PopupMenuItem(
+                  value: _FieldAction.operator,
+                  child: Text('Notifications and backbone'),
+                ),
+                const PopupMenuItem(
+                  value: _FieldAction.privacy,
+                  child: Text('Privacy and data'),
+                ),
+              ],
+            ),
+          ],
+        ),
+        body: SafeArea(
+          top: false,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 740),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                    child: Material(
+                      color: state == LinkState.online
+                          ? scheme.primaryContainer
+                          : scheme.surfaceContainer,
+                      borderRadius: BorderRadius.circular(16),
+                      child: ListTile(
+                        onTap: _session.initialized ? _connection : null,
+                        leading: Icon(
+                          state == LinkState.online
+                              ? Icons.cell_tower
+                              : Icons.sensors_off,
+                        ),
+                        title: Text(
+                          'JS8Call · ${state.label}',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: Text(
+                          _session.address?.toString() ??
+                              'Configure a TCP connection',
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                      ),
+                    ),
+                  ),
+                  if (_importing) const LinearProgressIndicator(),
+                  if (_session.storageError case final error?)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 4,
+                      ),
+                      child: Text(error, style: TextStyle(color: scheme.error)),
+                    ),
+                  if (_page == 0) ...[
+                    NewsBanner(news: _headlines, onTap: _openNews),
+                    SizedBox(
+                      height: 52,
+                      child: ListView(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        children: [
+                          for (final kind in [null, ...TrafficKind.values])
+                            Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: FilterChip(
+                                label: Text(kind?.label ?? 'All traffic'),
+                                selected: _filter == kind,
+                                onSelected: (_) {
+                                  _filter = kind;
+                                  _refresh(reset: true);
+                                },
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  Expanded(
+                    child: _page == 2
+                        ? StationMap(
+                            log: _session.log,
+                            changes: _session.changes,
+                          )
+                        : _logView(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        floatingActionButton: _page == 2
+            ? null
+            : FloatingActionButton.extended(
+                onPressed: _compose,
+                icon: const Icon(Icons.edit_note),
+                label: const Text('New StatRep'),
+              ),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: _page,
+          onDestinationSelected: (page) {
+            _page = page;
+            _refresh(reset: true);
+          },
+          destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.monitor_heart_outlined),
+              label: 'Traffic',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.assignment_outlined),
+              label: 'StatReps',
+            ),
+            NavigationDestination(icon: Icon(Icons.map_outlined), label: 'Map'),
+          ],
+        ),
+      );
+    },
+  );
+
+  Widget _logView() => FutureBuilder(
+    key: ValueKey(_activeFilter),
+    future: _entries,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) {
+        return Center(
+          child: TextButton.icon(
+            onPressed: _refresh,
+            icon: const Icon(Icons.refresh),
+            label: const Text('Retry loading field log'),
+          ),
+        );
+      }
+      final entries = snapshot.data;
+      if (entries == null) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      if (entries.isEmpty) {
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 70),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  _page == 1 ? Icons.assignment_outlined : Icons.forum_outlined,
+                  size: 44,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  _page == 1 ? 'No StatReps yet' : 'No matching traffic',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  _page == 1
+                      ? 'Received and saved reports appear here.'
+                      : 'Directed messages from JS8Call appear here.',
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+      final hasMore = entries.length > _limit;
+      return ListView.separated(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 88),
+        itemCount: entries.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 8),
+        itemBuilder: (context, index) {
+          if (hasMore && index == _limit) {
+            return TextButton(
+              onPressed: () {
+                _limit += 50;
+                _refresh();
+              },
+              child: const Text('Load older entries'),
+            );
+          }
+          final entry = entries[index];
+          final report = entry.report;
+          final metadata = [
+            entry.kind.label,
+            if (entry.direction != Direction.received) entry.direction.label,
+            if (entry.direction == Direction.received &&
+                entry.source != TrafficSource.js8)
+              entry.source.label,
+            if (report != null) report.format.label,
+            if (report?.grid case final grid? when grid.isNotEmpty) grid,
+            _utc(entry.time),
+          ].join(' · ');
+          return Card(
+            child: ListTile(
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 6,
+              ),
+              title: Text(
+                _route(entry),
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    metadata,
+                    style: Theme.of(context).textTheme.labelMedium,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    report?.remarks.isNotEmpty == true
+                        ? report!.remarks
+                        : report != null
+                        ? reportScopes[report.scope] ?? 'Scope ${report.scope}'
+                        : entry.body,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.push<void>(
+                context,
+                MaterialPageRoute(builder: (_) => _TrafficDetail(entry: entry)),
+              ),
+            ),
+          );
+        },
+      );
+    },
+  );
+}
+
+String _route(TrafficEntry entry) =>
+    entry.target.isEmpty ? entry.sender : '${entry.sender} → ${entry.target}';
+
+String _utc(DateTime time) =>
+    '${time.toUtc().toIso8601String().substring(0, 16).replaceFirst('T', ' ')} UTC';
+
+class _TrafficDetail extends StatelessWidget {
+  const _TrafficDetail({required this.entry});
+  final TrafficEntry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final report = entry.report;
+    return Scaffold(
+      appBar: AppBar(title: Text(entry.kind.label)),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+        children: [
+          Text(_route(entry), style: Theme.of(context).textTheme.headlineSmall),
+          Text(
+            [
+              _utc(entry.time),
+              entry.direction.label,
+              entry.source.label,
+              if (entry.snr != null) '${entry.snr} dB',
+            ].join(' · '),
+          ),
+          const SizedBox(height: 16),
+          if (report != null) ...[
+            Text(
+              [
+                report.format.label,
+                if (report.grid.isNotEmpty) report.grid,
+                reportScopes[report.scope] ?? 'Scope ${report.scope}',
+                if (report.id.isNotEmpty) report.id,
+              ].join(' · '),
+            ),
+            const SizedBox(height: 8),
+            if (report.remarks.isNotEmpty) SelectableText(report.remarks),
+            const SizedBox(height: 8),
+            for (final (i, field) in report.format.fields.indexed)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: Text(field),
+                trailing: Text(_condition(report, i)),
+              ),
+            const Divider(),
+          ],
+          Text('Wire text', style: Theme.of(context).textTheme.titleSmall),
+          const SizedBox(height: 6),
+          SelectableText(entry.raw),
+        ],
+      ),
+    );
+  }
+
+  String _condition(StatRep report, int index) {
+    final code = report.codes[index];
+    final options = report.format.choicesFor(index);
+    final number = int.tryParse(code) ?? 0;
+    if (number >= 1 && number <= options.length) return options[number - 1];
+    return 'Code $code';
+  }
+}
+
+class _ConnectionDialog extends StatefulWidget {
+  const _ConnectionDialog({required this.session});
+  final StationSession session;
+
+  @override
+  State<_ConnectionDialog> createState() => _ConnectionDialogState();
+}
+
+class _ConnectionDialogState extends State<_ConnectionDialog> {
+  final _form = GlobalKey<FormState>();
+  late final _host = TextEditingController(text: widget.session.address?.host);
+  late final _port = TextEditingController(
+    text: '${widget.session.address?.port ?? 2442}',
+  );
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _host.dispose();
+    _port.dispose();
+    super.dispose();
+  }
+
+  Future<void> _apply({required bool connect}) async {
+    if (connect && !_form.currentState!.validate()) return;
+    setState(() => _saving = true);
+    try {
+      if (connect) {
+        final host = _host.text.trim();
+        final addressHost = host.startsWith('[') && host.endsWith(']')
+            ? host.substring(1, host.length - 1)
+            : host;
+        final address = RigAddress(addressHost, int.parse(_port.text.trim()));
+        await widget.session.setConnection(address);
+      } else {
+        await widget.session.disconnect();
+      }
+      if (mounted) Navigator.pop(context);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = 'Could not save the connection setting.';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.session,
+    builder: (context, _) => AlertDialog(
+      title: const Text('JS8Call connection'),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _form,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Enter the address of the computer running JS8Call.'),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _host,
+                enabled: !_saving,
+                autocorrect: false,
+                keyboardType: TextInputType.url,
+                decoration: const InputDecoration(
+                  labelText: 'Host or IP address',
+                ),
+                validator: (value) {
+                  final host = value?.trim() ?? '';
+                  return host.isEmpty || RegExp(r'[\s/]').hasMatch(host)
+                      ? 'Enter a host name or IP address'
+                      : null;
+                },
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _port,
+                enabled: !_saving,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'TCP port'),
+                validator: (value) {
+                  final port = int.tryParse(value?.trim() ?? '');
+                  return port == null || port < 1 || port > 65535
+                      ? 'Use a port from 1 to 65535'
+                      : null;
+                },
+              ),
+              if (widget.session.client.state == LinkState.online) ...[
+                const SizedBox(height: 16),
+                SpeedControl(client: widget.session.client),
+              ],
+              if ((_error ?? widget.session.client.error)
+                  case final error?) ...[
+                const SizedBox(height: 12),
+                Text(
+                  error,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.pop(context),
+          child: const Text('Close'),
+        ),
+        if (widget.session.client.state != LinkState.offline)
+          TextButton(
+            onPressed: _saving ? null : () => _apply(connect: false),
+            child: const Text('Disconnect'),
+          ),
+        FilledButton(
+          onPressed: _saving ? null : () => _apply(connect: true),
+          child: const Text('Connect'),
+        ),
+      ],
+    ),
+  );
+}

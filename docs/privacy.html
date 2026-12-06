@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CommStat Go privacy policy</title>
+<style>body{font:16px/1.6 system-ui,sans-serif;max-width:42rem;margin:2rem auto;padding:0 1rem}</style>
+</head>
+<body>
+<h1>CommStat Go privacy policy</h1>
+<p><strong>Publisher:</strong> KV4S<br><strong>Effective date:</strong> December 5, 2026</p>
+<h2>Data on your device</h2>
+<p>CommStat Go stores field traffic, reports, callsigns, station and feed settings, headline cache, and log import checkpoints in app storage. The station map uses Maidenhead grids reported in traffic and StatReps. The app does not request GPS access. A linked <code>DIRECTED.TXT</code> stays in the selected file provider. CommStat Go reads it to add records to its local history. It does not request access to all files.</p>
+<h2>Where data goes</h2>
+<ul>
+<li><strong>JS8Call.</strong> The app connects to the station address you enter. If you confirm a radio submission, it passes the report to that station. Antenna transmissions can be received, recorded, and shared by other stations.</li>
+<li><strong>CommStat backbone.</strong> The optional service is disabled initially. Enabling it sends your callsign and feed position to <code>commstat.app</code> when retrieving traffic over HTTPS. Confirming an online publication also sends your report, which can include a destination, grid, conditions, and remarks. Recipients and the backbone operator can retain information they receive.</li>
+<li><strong>Headlines and links.</strong> Configured RSS and Atom sources receive requests from your device over HTTPS. Opening an article or a policy link opens your browser. The site can receive connection information such as an IP address and handle it under its own policy.</li>
+<li><strong>Notifications.</strong> The app creates alerts on the device. Notification previews depend on the operating system and your lock-screen settings.</li>
+</ul>
+<p>CommStat Go does not contain advertising, tracking analytics, or account registration.</p>
+<h2>Retention and choices</h2>
+<p>The app keeps local history until you remove app data through device settings or delete the app. Device or cloud backups may retain a copy according to your backup settings. Disable the backbone or headline feed to stop new requests to that service. Removing app data does not delete copies already received by a station, the backbone, or another service.</p>
+<p>The CommStat backbone is operated separately from CommStat Go. The CommStat Go publisher does not control how long it keeps data or whether it can be deleted.</p>
+<p>To ask about this policy or data held by the CommStat Go publisher, open an issue at <a href="https://github.com/Russell-KV4S/commstat-go/issues">https://github.com/Russell-KV4S/commstat-go/issues</a>. Issues are public, so leave out private details.</p>
+</body>
+</html>

@@ -1,0 +1,339 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import 'field_log.dart';
+import 'news_feed.dart';
+
+const _feedPresets = {
+  'BBC World': 'https://feeds.bbci.co.uk/news/world/rss.xml',
+  'Al Jazeera': 'https://www.aljazeera.com/xml/rss/all.xml',
+  'NPR News': 'https://feeds.npr.org/1001/rss.xml',
+};
+
+class NewsMarquee extends ChangeNotifier {
+  NewsMarquee(this.log);
+  final FieldLog log;
+
+  NewsFeed? feed;
+  String? error;
+  bool loading = false;
+  bool ready = false;
+  int _generation = 0;
+  bool _closed = false;
+  Timer? _refreshTimer;
+
+  Future<void> initialize() async {
+    try {
+      final saved = await log.loadNews();
+      if (_closed) return;
+      feed = saved;
+      _scheduleRefresh();
+    } catch (_) {
+      error = 'Could not load the saved feed.';
+    } finally {
+      ready = true;
+      if (!_closed) notifyListeners();
+    }
+  }
+
+  void _scheduleRefresh() {
+    _refreshTimer?.cancel();
+    if (feed == null) return;
+    _refreshTimer = Timer.periodic(
+      const Duration(minutes: 15),
+      (_) => unawaited(refresh()),
+    );
+    final updated = feed!.updated;
+    if (updated == null ||
+        DateTime.now().difference(updated) >= const Duration(minutes: 15)) {
+      unawaited(refresh());
+    }
+  }
+
+  Future<void> setSource(Uri? source) async {
+    if (source == feed?.url) return;
+    await log.setNewsSource(source);
+    if (_closed) return;
+    _generation++;
+    feed = source == null ? null : NewsFeed(source, const [], null);
+    loading = false;
+    error = null;
+    notifyListeners();
+    _scheduleRefresh();
+  }
+
+  Future<void> refresh() async {
+    final source = feed?.url;
+    if (source == null || loading || _closed) return;
+    final generation = _generation;
+    loading = true;
+    error = null;
+    notifyListeners();
+    try {
+      final headlines = await NewsFeed.fetch(source);
+      if (_closed || generation != _generation) return;
+      final updated = NewsFeed(source, headlines, DateTime.now().toUtc());
+      await log.cacheNews(updated);
+      if (!_closed && generation == _generation) feed = updated;
+    } catch (_) {
+      if (!_closed && generation == _generation) {
+        error = 'Could not refresh the news feed.';
+      }
+    } finally {
+      if (!_closed && generation == _generation) {
+        loading = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _closed = true;
+    _refreshTimer?.cancel();
+    super.dispose();
+  }
+}
+
+class NewsBanner extends StatefulWidget {
+  const NewsBanner({super.key, required this.news, required this.onTap});
+  final NewsMarquee news;
+  final VoidCallback onTap;
+
+  @override
+  State<NewsBanner> createState() => _NewsBannerState();
+}
+
+class _NewsBannerState extends State<NewsBanner> {
+  late final Timer _rotate;
+  int _index = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _rotate = Timer.periodic(const Duration(seconds: 12), (_) {
+      if ((widget.news.feed?.headlines.length ?? 0) > 1) {
+        setState(() => _index++);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _rotate.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.news,
+    builder: (context, _) {
+      final feed = widget.news.feed;
+      if (feed == null) return const SizedBox.shrink();
+      final headlines = feed.headlines;
+      final title = headlines.isNotEmpty
+          ? headlines[_index % headlines.length].title
+          : widget.news.loading
+          ? 'Loading headlines…'
+          : widget.news.error ?? 'No headlines in the feed';
+      final colors = Theme.of(context).colorScheme;
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+        child: Material(
+          color: colors.secondaryContainer,
+          borderRadius: BorderRadius.circular(12),
+          child: ListTile(
+            dense: true,
+            leading: const Icon(Icons.newspaper_outlined),
+            title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
+            subtitle: widget.news.error != null && headlines.isNotEmpty
+                ? const Text('Cached headline')
+                : null,
+            trailing: const Icon(Icons.chevron_right),
+            onTap: widget.onTap,
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class NewsScreen extends StatelessWidget {
+  const NewsScreen({super.key, required this.news});
+  final NewsMarquee news;
+
+  Future<void> _open(BuildContext context, Uri url) async {
+    try {
+      if (await launchUrl(url, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {
+      // The app may be running without a browser installed.
+    }
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not open the article.')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: news,
+    builder: (context, _) {
+      final feed = news.feed;
+      final updated = feed?.updated?.toLocal();
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('Headline feed'),
+          actions: [
+            IconButton(
+              tooltip: 'Refresh headlines',
+              onPressed: feed == null || news.loading ? null : news.refresh,
+              icon: const Icon(Icons.refresh),
+            ),
+            IconButton(
+              tooltip: 'Feed settings',
+              onPressed: news.ready
+                  ? () => showDialog<void>(
+                      context: context,
+                      builder: (_) => _FeedSettings(news: news),
+                    )
+                  : null,
+              icon: const Icon(Icons.settings_outlined),
+            ),
+          ],
+        ),
+        body: ListView(
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+          children: [
+            if (!news.ready || news.loading) const LinearProgressIndicator(),
+            if (feed == null)
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  news.error ?? 'Choose an RSS or Atom feed to show headlines in Traffic.',
+                ),
+              ),
+            if (feed != null) ...[
+              ListTile(
+                title: Text(feed.url.host),
+                subtitle: updated == null
+                    ? null
+                    : Text(
+                        'Last updated ${MaterialLocalizations.of(context).formatShortDate(updated)} '
+                        '${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(updated))}',
+                      ),
+              ),
+              if (news.error case final error?) ListTile(title: Text(error)),
+              for (final headline in feed.headlines)
+                ListTile(
+                  title: Text(headline.title),
+                  trailing: headline.link == null
+                      ? null
+                      : const Icon(Icons.open_in_new),
+                  onTap: headline.link == null
+                      ? null
+                      : () => _open(context, headline.link!),
+                ),
+            ],
+          ],
+        ),
+      );
+    },
+  );
+}
+
+class _FeedSettings extends StatefulWidget {
+  const _FeedSettings({required this.news});
+  final NewsMarquee news;
+
+  @override
+  State<_FeedSettings> createState() => _FeedSettingsState();
+}
+
+class _FeedSettingsState extends State<_FeedSettings> {
+  late final _url = TextEditingController(
+    text: widget.news.feed?.url.toString(),
+  );
+  String? _error;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _url.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save({required bool enabled}) async {
+    final source = enabled ? httpsAddress(_url.text) : null;
+    if (enabled && source == null) {
+      setState(() => _error = 'Enter an HTTPS RSS or Atom feed address.');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.news.setSource(source);
+      if (mounted) Navigator.pop(context);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = 'Could not save the feed settings.';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Headline feed settings'),
+    content: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: _url,
+            enabled: !_saving,
+            keyboardType: TextInputType.url,
+            autocorrect: false,
+            decoration: InputDecoration(
+              labelText: 'Feed URL',
+              errorText: _error,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final preset in _feedPresets.entries)
+                ActionChip(
+                  label: Text(preset.key),
+                  onPressed: _saving ? null : () => _url.text = preset.value,
+                ),
+            ],
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: _saving ? null : () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      if (widget.news.feed != null)
+        TextButton(
+          onPressed: _saving ? null : () => _save(enabled: false),
+          child: const Text('Disable'),
+        ),
+      FilledButton(
+        onPressed: _saving ? null : () => _save(enabled: true),
+        child: const Text('Save'),
+      ),
+    ],
+  );
+}

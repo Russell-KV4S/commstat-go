@@ -1,0 +1,284 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import 'backbone.dart';
+import 'directed_log.dart';
+import 'field_alerts.dart';
+import 'field_log.dart';
+import 'js8_client.dart';
+import 'operator_options.dart';
+import 'traffic.dart';
+
+class StationSession extends ChangeNotifier {
+  StationSession() {
+    _packets = client.packets.listen((packet) {
+      final entry = TrafficEntry.fromPacket(packet, DateTime.now());
+      if (entry != null) unawaited(_receive(entry));
+    });
+    _states = client.states.listen((state) {
+      final generation = ++_rigGeneration;
+      if (state == LinkState.online) {
+        unawaited(_identifyRig(generation));
+      } else {
+        rigCallsign = '';
+      }
+      if (!_closed) notifyListeners();
+    });
+  }
+
+  final log = FieldLog();
+  final client = Js8Client();
+  final _alerts = FieldAlerts();
+  final _backbone = const BackboneClient();
+  late final StreamSubscription<Map<String, dynamic>> _packets;
+  late final StreamSubscription<LinkState> _states;
+  final _changes = StreamController<void>.broadcast();
+  Stream<void> get changes => _changes.stream;
+  RigAddress? address;
+  OperatorOptions operator = const OperatorOptions();
+  String rigCallsign = '';
+  String get effectiveCallsign =>
+      operator.callsign.isEmpty ? rigCallsign : operator.callsign;
+  String? storageError, backboneStatus;
+  DateTime? lastBackboneSync;
+  bool initialized = false, syncingBackbone = false;
+  bool _closed = false;
+  int _rigGeneration = 0, _settingsGeneration = 0;
+  Timer? _poll;
+
+  Future<void> initialize() async {
+    try {
+      operator = await log.operatorOptions();
+      final saved = await log.loadAddress();
+      if (_closed) return;
+      address = saved?.$1;
+      if (saved?.$2 == true) client.connect(address!);
+      storageError = null;
+      _scheduleBackbone();
+    } catch (_) {
+      storageError = 'Could not open the field log.';
+    } finally {
+      initialized = true;
+      if (!_closed) notifyListeners();
+    }
+  }
+
+  Future<void> _identifyRig(int generation) async {
+    try {
+      final call = await client.stationCallsign();
+      if (_closed ||
+          generation != _rigGeneration ||
+          !isOperatorCallsign(call)) {
+        return;
+      }
+      rigCallsign = call;
+      notifyListeners();
+      if (operator.callsign.isEmpty && operator.backbone) {
+        unawaited(syncBackbone());
+      }
+    } catch (_) {
+      // A configured operator callsign remains usable on older JS8Call APIs.
+    }
+  }
+
+  Future<void> _receive(TrafficEntry entry) async {
+    try {
+      final id = await log.receive(entry);
+      _changed();
+      if (id != null) unawaited(_notify(id, entry));
+    } catch (_) {
+      storageError = 'Could not save received traffic to the field log.';
+      if (!_closed) notifyListeners();
+    }
+  }
+
+  Future<void> _notify(int id, TrafficEntry entry) async {
+    if (!operator.notifications || _closed) return;
+    try {
+      await _alerts.show(id, entry, effectiveCallsign);
+    } catch (error) {
+      debugPrint('CommStat Go local notification failed: ${error.runtimeType}');
+    }
+  }
+
+  Future<void> saveOperator(
+    OperatorOptions next, {
+    required bool requestAlerts,
+  }) async {
+    if (requestAlerts && !await _alerts.requestPermission()) {
+      throw StateError(
+        'Notification permission is disabled. Turn it on in the device settings.',
+      );
+    }
+    await log.saveOperator(next);
+    if (_closed) return;
+    if (next.backbone != operator.backbone ||
+        next.callsign != operator.callsign) {
+      _settingsGeneration++;
+      syncingBackbone = false;
+      backboneStatus = null;
+      lastBackboneSync = null;
+    }
+    operator = next;
+    notifyListeners();
+    _scheduleBackbone();
+  }
+
+  void _scheduleBackbone() {
+    _poll?.cancel();
+    if (!operator.backbone) return;
+    _poll = Timer.periodic(
+      const Duration(minutes: 3),
+      (_) => unawaited(syncBackbone()),
+    );
+    unawaited(syncBackbone());
+  }
+
+  Future<void> syncBackbone() async {
+    if (_closed || !operator.backbone || syncingBackbone) return;
+    final callsign = effectiveCallsign;
+    if (!isOperatorCallsign(callsign)) {
+      backboneStatus = 'Connect to JS8Call or enter your callsign to sync.';
+      notifyListeners();
+      return;
+    }
+    final generation = _settingsGeneration;
+    syncingBackbone = true;
+    backboneStatus = null;
+    notifyListeners();
+    try {
+      final cursor = await log.backboneCursor(callsign);
+      final batch = await _backbone.fetch(callsign, cursor);
+      if (_closed ||
+          generation != _settingsGeneration ||
+          effectiveCallsign != callsign) {
+        return;
+      }
+      final added = await log.storeBackbone(callsign, batch);
+      if (_closed || generation != _settingsGeneration) return;
+      lastBackboneSync = DateTime.now();
+      if (added.isNotEmpty) _changed();
+      // Show only the latest matching alert during a catch-up batch.
+      for (final (id, entry) in added.reversed) {
+        if (await _showFreshAlert(id, entry)) break;
+      }
+    } catch (error) {
+      if (!_closed && generation == _settingsGeneration) {
+        backboneStatus = error is FormatException ? error.message : 'Could not reach the CommStat backbone. Will retry while the app is running.';
+      }
+    } finally {
+      if (!_closed && generation == _settingsGeneration) {
+        syncingBackbone = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<bool> _showFreshAlert(int id, TrafficEntry entry) async {
+    if (!operator.notifications || _closed) return false;
+    try {
+      return await _alerts.show(id, entry, effectiveCallsign);
+    } catch (error) {
+      debugPrint(
+        'CommStat Go traffic notification failed: ${error.runtimeType}',
+      );
+      return false;
+    }
+  }
+
+  Future<int> publishToBackbone(TrafficEntry entry) {
+    if (!operator.backbone ||
+        effectiveCallsign != entry.sender ||
+        !isOperatorCallsign(entry.sender)) {
+      throw StateError(
+        'Enable the backbone and match the configured operator callsign.',
+      );
+    }
+    return _backbone.publish(entry);
+  }
+
+  Future<({int added, int duplicates, int skipped})> importDirected(
+    Stream<List<int>> bytes, {
+    bool alert = false,
+  }) async {
+    var added = 0, duplicates = 0, skipped = 0;
+    final batch = <DirectedLogLine>[];
+
+    Future<void> commit() async {
+      if (batch.isEmpty) return;
+      final inserted = await log.importDirected(batch);
+      added += inserted.length;
+      duplicates += batch.length - inserted.length;
+      batch.clear();
+      if (inserted.isNotEmpty) _changed();
+      if (alert) {
+        for (final (id, entry) in inserted.reversed) {
+          if (await _showFreshAlert(id, entry)) break;
+        }
+      }
+    }
+
+    await for (final raw in directedLines(bytes)) {
+      if (raw.trim().isEmpty) continue;
+      final row = raw.length > 16384 ? null : DirectedLogLine.parse(raw);
+      if (row == null) {
+        skipped++;
+        continue;
+      }
+      batch.add(row);
+      if (batch.length == 250) await commit();
+    }
+    await commit();
+    return (added: added, duplicates: duplicates, skipped: skipped);
+  }
+
+  Future<void> setConnection(RigAddress next) async {
+    await log.saveAddress(next, reconnect: true);
+    if (_closed) return;
+    address = next;
+    client.connect(next);
+  }
+
+  Future<void> disconnect() async {
+    client.disconnect();
+    final rig = address;
+    if (rig != null) await log.saveAddress(rig, reconnect: false);
+  }
+
+  void _changed() {
+    if (_closed) return;
+    _changes.add(null);
+    if (storageError != null) {
+      storageError = null;
+      notifyListeners();
+    }
+  }
+
+  Future<int> add(TrafficEntry entry) async {
+    final id = await log.add(entry);
+    _changed();
+    return id;
+  }
+
+  Future<void> markSubmitted(int id) async {
+    await log.markSubmitted(id);
+    _changed();
+  }
+
+  Future<void> markPublished(int id, int serverId) async {
+    await log.markPublished(id, serverId);
+    _changed();
+  }
+
+  @override
+  void dispose() {
+    _closed = true;
+    _poll?.cancel();
+    unawaited(_packets.cancel());
+    unawaited(_states.cancel());
+    unawaited(_changes.close());
+    unawaited(client.close());
+    super.dispose();
+  }
+}

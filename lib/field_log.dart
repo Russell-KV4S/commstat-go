@@ -1,0 +1,503 @@
+import 'dart:convert';
+
+import 'package:sqflite/sqflite.dart';
+
+import 'backbone.dart';
+import 'directed_log.dart';
+import 'directed_source.dart';
+import 'news_feed.dart';
+import 'operator_options.dart';
+import 'station_grid.dart';
+import 'traffic.dart';
+
+class RigAddress {
+  const RigAddress(this.host, this.port);
+  final String host;
+  final int port;
+
+  @override
+  String toString() => host.contains(':') ? '[$host]:$port' : '$host:$port';
+}
+
+class FieldLog {
+  Future<Database>? _opening;
+  Future<Database> get _database => _opening ??= _open();
+
+  Future<Database> _open() async {
+    try {
+      return await openDatabase(
+        '${await getDatabasesPath()}/commstat_go.db',
+        version: 4,
+        onCreate: (db, _) async {
+          await db.execute('''
+            CREATE TABLE traffic (
+              id INTEGER PRIMARY KEY, time INTEGER NOT NULL, kind TEXT NOT NULL,
+              direction TEXT NOT NULL, sender TEXT NOT NULL, target TEXT NOT NULL,
+              body TEXT NOT NULL, raw TEXT NOT NULL, grid TEXT NOT NULL, snr INTEGER
+            )
+          ''');
+          await db.execute(
+            'CREATE INDEX traffic_by_time ON traffic(time DESC, id DESC)',
+          );
+          await db.execute(
+            'CREATE INDEX traffic_by_kind ON traffic(kind, time DESC, id DESC)',
+          );
+          await db.execute('''
+            CREATE TABLE rig (
+              id INTEGER PRIMARY KEY CHECK (id = 1), host TEXT NOT NULL,
+              port INTEGER NOT NULL, reconnect INTEGER NOT NULL
+            )
+          ''');
+          await _createVersionTwo(db);
+          await _createVersionThree(db);
+          await _createVersionFour(db);
+        },
+        onUpgrade: (db, oldVersion, _) async {
+          if (oldVersion < 2) {
+            await _createVersionTwo(db);
+            await _backfillStations(db);
+          }
+          if (oldVersion < 3) await _createVersionThree(db);
+          if (oldVersion < 4) await _createVersionFour(db);
+        },
+      );
+    } catch (_) {
+      _opening = null;
+      rethrow;
+    }
+  }
+
+  Future<void> _createVersionTwo(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE news_feed (
+        id INTEGER PRIMARY KEY CHECK (id = 1), url TEXT NOT NULL,
+        headlines TEXT NOT NULL, updated INTEGER
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE stations (
+        callsign TEXT PRIMARY KEY NOT NULL, grid TEXT NOT NULL,
+        position_time INTEGER NOT NULL, status TEXT NOT NULL,
+        report_time INTEGER NOT NULL, report_grid TEXT NOT NULL
+      )
+    ''');
+  }
+
+  Future<void> _createVersionThree(DatabaseExecutor db) async {
+    await db.execute(
+      "ALTER TABLE traffic ADD COLUMN source TEXT NOT NULL DEFAULT 'js8'",
+    );
+    await db.execute(
+      "UPDATE traffic SET source = 'local' WHERE direction != 'received'",
+    );
+    await db.execute(
+      'CREATE INDEX traffic_by_wire ON traffic(sender, target, time)',
+    );
+    await db.execute('''
+      CREATE TABLE operator_settings (
+        id INTEGER PRIMARY KEY CHECK (id = 1), callsign TEXT NOT NULL,
+        notifications INTEGER NOT NULL, backbone INTEGER NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE feed_cursor (
+        callsign TEXT PRIMARY KEY NOT NULL,
+        data_cursor INTEGER NOT NULL, message_cursor INTEGER NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE traffic_links (
+        source TEXT NOT NULL, identity TEXT NOT NULL, traffic_id INTEGER NOT NULL,
+        PRIMARY KEY (source, identity)
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX links_by_traffic ON traffic_links(source, traffic_id)',
+    );
+  }
+
+  Future<void> _createVersionFour(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE directed_follow (
+        id INTEGER PRIMARY KEY CHECK (id = 1), token TEXT NOT NULL,
+        name TEXT NOT NULL, byte_offset INTEGER NOT NULL, anchor BLOB NOT NULL,
+        caught_up INTEGER NOT NULL
+      )
+    ''');
+  }
+
+  Future<DirectedSource?> directedSource() async {
+    final rows = await (await _database).query('directed_follow', limit: 1);
+    return rows.isEmpty ? null : DirectedSource.fromRow(rows.single);
+  }
+
+  Future<void> setDirectedSource(DirectedSource? source) async {
+    final db = await _database;
+    if (source == null) {
+      await db.delete('directed_follow', where: 'id = 1');
+    } else {
+      await db.insert(
+        'directed_follow',
+        source.toRow(),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    }
+  }
+
+  Future<void> advanceDirectedSource(DirectedSource source) async =>
+      (await _database).update(
+        'directed_follow',
+        {
+          'byte_offset': source.offset,
+          'anchor': source.anchor,
+          'caught_up': source.caughtUp ? 1 : 0,
+        },
+        where: 'id = 1 AND token = ?',
+        whereArgs: [source.token],
+      );
+
+  Future<OperatorOptions> operatorOptions() => _readOperator();
+
+  Future<OperatorOptions> _readOperator([DatabaseExecutor? transaction]) async {
+    final db = transaction ?? await _database;
+    final rows = await db.query('operator_settings', limit: 1);
+    return rows.isEmpty
+        ? const OperatorOptions()
+        : OperatorOptions.fromRow(rows.single);
+  }
+
+  Future<void> saveOperator(OperatorOptions options) async =>
+      (await _database).insert(
+        'operator_settings',
+        options.toRow(),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+
+  Future<({int data, int messages})> backboneCursor(
+    String callsign, [
+    DatabaseExecutor? transaction,
+  ]) async {
+    final db = transaction ?? await _database;
+    final rows = await db.query(
+      'feed_cursor',
+      where: 'callsign = ?',
+      whereArgs: [callsign],
+    );
+    if (rows.isEmpty) return (data: 0, messages: 0);
+    return (
+      data: rows.single['data_cursor'] as int,
+      messages: rows.single['message_cursor'] as int,
+    );
+  }
+
+  Future<List<(int, TrafficEntry)>> storeBackbone(
+    String callsign,
+    BackboneBatch batch,
+  ) async => (await _database).transaction((transaction) async {
+    final options = await _readOperator(transaction);
+    if (!options.backbone ||
+        options.callsign.isNotEmpty && options.callsign != callsign) {
+      return [];
+    }
+    final cursor = await backboneCursor(callsign, transaction);
+    var data = cursor.data;
+    var messages = cursor.messages;
+    final inserted = <(int, TrafficEntry)>[];
+    for (final record in batch.records) {
+      if (record.stream == BackboneStream.data) {
+        if (record.id <= cursor.data) continue;
+        if (record.id > data) data = record.id;
+      } else {
+        if (record.id <= cursor.messages) continue;
+        if (record.id > messages) messages = record.id;
+      }
+      final entry = record.entry;
+      if (entry == null) continue;
+      final id = await _incoming(transaction, entry, identity: record.identity);
+      if (id != null) inserted.add((id, entry));
+    }
+    await transaction.insert('feed_cursor', {
+      'callsign': callsign,
+      'data_cursor': data,
+      'message_cursor': messages,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    return inserted;
+  });
+
+  Future<List<(int, TrafficEntry)>> importDirected(
+    List<DirectedLogLine> lines,
+  ) async => (await _database).transaction((transaction) async {
+    final inserted = <(int, TrafficEntry)>[];
+    for (final line in lines) {
+      final id = await _incoming(
+        transaction,
+        line.entry,
+        identity: line.identity,
+      );
+      if (id != null) inserted.add((id, line.entry));
+    }
+    return inserted;
+  });
+
+  Future<void> _link(
+    DatabaseExecutor db,
+    TrafficSource source,
+    String identity,
+    int id,
+  ) async {
+    await db.insert('traffic_links', {
+      'source': source.name,
+      'identity': identity,
+      'traffic_id': id,
+    }, conflictAlgorithm: ConflictAlgorithm.ignore);
+  }
+
+  Future<int?> receive(TrafficEntry entry) async => (await _database)
+      .transaction((transaction) => _incoming(transaction, entry));
+
+  Future<int?> _incoming(
+    DatabaseExecutor db,
+    TrafficEntry entry, {
+    String? identity,
+  }) async {
+    if (identity != null &&
+        (await db.query(
+          'traffic_links',
+          columns: ['traffic_id'],
+          where: 'source = ? AND identity = ?',
+          whereArgs: [entry.source.name, identity],
+          limit: 1,
+        )).isNotEmpty) {
+      return null;
+    }
+
+    final time = entry.time.millisecondsSinceEpoch;
+    final limit =
+        entry.kind == TrafficKind.report || entry.kind == TrafficKind.bulletin
+        ? 600000
+        : 30000;
+    final candidates = await db.rawQuery(
+      '''
+      SELECT traffic.* FROM traffic
+      WHERE sender = ? AND target = ? AND time BETWEEN ? AND ?
+        AND direction IN ('received', 'submitted', 'published')
+        AND (source != ? OR time = ?)
+        AND NOT EXISTS (
+          SELECT 1 FROM traffic_links
+          WHERE traffic_links.traffic_id = traffic.id AND traffic_links.source = ?
+        )
+      ORDER BY ABS(time - ?)
+    ''',
+      [
+        entry.sender,
+        entry.target,
+        time - limit,
+        time + limit,
+        entry.source.name,
+        time,
+        entry.source == TrafficSource.directedFile ? entry.source.name : '',
+        time,
+      ],
+    );
+    final wire = entry.comparisonBody;
+    for (final row in candidates) {
+      final previous = TrafficEntry.fromRow(row);
+      final isBackbone =
+          entry.source == TrafficSource.backbone ||
+          previous.source == TrafficSource.backbone;
+      final delta = (time - previous.time.millisecondsSinceEpoch).abs();
+      if (delta > (isBackbone ? limit : 30000) ||
+          previous.comparisonBody != wire) {
+        continue;
+      }
+      final id = row['id'] as int;
+      if (identity != null) await _link(db, entry.source, identity, id);
+      if (entry.source == TrafficSource.js8 &&
+          previous.direction == Direction.received &&
+          previous.source != TrafficSource.js8) {
+        await db.update(
+          'traffic',
+          {
+            'source': entry.source.name,
+            'snr': entry.snr ?? previous.snr,
+            if (entry.grid.isNotEmpty) 'grid': entry.grid,
+          },
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+      }
+      if (StationPin.tracks(entry)) await _observe(db, entry);
+      return null;
+    }
+
+    final id = await db.insert('traffic', entry.toRow());
+    if (identity != null) await _link(db, entry.source, identity, id);
+    if (StationPin.tracks(entry)) await _observe(db, entry);
+    return id;
+  }
+
+  Future<void> markPublished(int id, int serverId) async =>
+      (await _database).transaction((transaction) async {
+        await transaction.update(
+          'traffic',
+          {'direction': Direction.published.name},
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+        await _link(transaction, TrafficSource.backbone, 'data:$serverId', id);
+        final rows = await transaction.query(
+          'traffic',
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+        if (rows.isNotEmpty) {
+          await _observe(transaction, TrafficEntry.fromRow(rows.single));
+        }
+      });
+
+  Future<void> _backfillStations(DatabaseExecutor db) async {
+    final stations = <String, StationPin>{};
+    var cursor = 0;
+    while (true) {
+      final rows = await db.query(
+        'traffic',
+        where: "id > ? AND direction IN ('received', 'submitted') AND (kind = 'report' OR grid != '')",
+        whereArgs: [cursor],
+        orderBy: 'id',
+        limit: 250,
+      );
+      if (rows.isEmpty) break;
+      cursor = rows.last['id'] as int;
+      for (final row in rows) {
+        final entry = TrafficEntry.fromRow(row);
+        final next = StationPin.observe(stations[entry.sender], entry);
+        if (next != null) stations[entry.sender] = next;
+      }
+    }
+    final batch = db.batch();
+    for (final station in stations.values) {
+      batch.insert('stations', station.toRow());
+    }
+    await batch.commit(noResult: true);
+  }
+
+  Future<void> _observe(DatabaseExecutor db, TrafficEntry entry) async {
+    final rows = await db.query(
+      'stations',
+      where: 'callsign = ?',
+      whereArgs: [entry.sender],
+    );
+    final previous = rows.isEmpty ? null : StationPin.fromRow(rows.single);
+    final next = StationPin.observe(previous, entry);
+    if (next != null && !identical(next, previous)) {
+      await db.insert(
+        'stations',
+        next.toRow(),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    }
+  }
+
+  Future<int> add(TrafficEntry entry) async {
+    final db = await _database;
+    if (!StationPin.tracks(entry)) return db.insert('traffic', entry.toRow());
+    return db.transaction((transaction) async {
+      final id = await transaction.insert('traffic', entry.toRow());
+      await _observe(transaction, entry);
+      return id;
+    });
+  }
+
+  Future<void> markSubmitted(int id) async =>
+      (await _database).transaction((transaction) async {
+        await transaction.update(
+          'traffic',
+          {'direction': Direction.submitted.name},
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+        final rows = await transaction.query(
+          'traffic',
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+        if (rows.isNotEmpty) {
+          await _observe(transaction, TrafficEntry.fromRow(rows.single));
+        }
+      });
+
+  Future<List<StationPin>> stations() async {
+    final rows = await (await _database).query(
+      'stations',
+      where: "grid != ''",
+      orderBy: 'callsign',
+    );
+    return rows.map(StationPin.fromRow).toList(growable: false);
+  }
+
+  Future<NewsFeed?> loadNews() async {
+    final rows = await (await _database).query('news_feed', limit: 1);
+    return rows.isEmpty ? null : NewsFeed.fromRow(rows.single);
+  }
+
+  Future<void> setNewsSource(Uri? source) async {
+    final db = await _database;
+    if (source == null) {
+      await db.delete('news_feed', where: 'id = 1');
+      return;
+    }
+    await db.insert('news_feed', {
+      'id': 1,
+      'url': source.toString(),
+      'headlines': '[]',
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<void> cacheNews(NewsFeed feed) async => (await _database).update(
+    'news_feed',
+    {
+      'headlines': jsonEncode(
+        feed.headlines.map((headline) => headline.toJson()).toList(),
+      ),
+      'updated': feed.updated?.millisecondsSinceEpoch,
+    },
+    where: 'id = 1 AND url = ?',
+    whereArgs: [feed.url.toString()],
+  );
+
+  Future<List<TrafficEntry>> entries({
+    TrafficKind? kind,
+    required int limit,
+  }) async {
+    final rows = await (await _database).query(
+      'traffic',
+      where: kind == null ? null : 'kind = ?',
+      whereArgs: kind == null ? null : [kind.name],
+      orderBy: 'time DESC, id DESC',
+      limit: limit,
+    );
+    return rows.map(TrafficEntry.fromRow).toList();
+  }
+
+  Future<(RigAddress, bool)?> loadAddress() async {
+    final rows = await (await _database).query('rig', limit: 1);
+    if (rows.isEmpty) return null;
+    final row = rows.single;
+    return (
+      RigAddress(row['host'] as String, row['port'] as int),
+      row['reconnect'] == 1,
+    );
+  }
+
+  Future<void> saveAddress(
+    RigAddress address, {
+    required bool reconnect,
+  }) async {
+    await (await _database).insert('rig', {
+      'id': 1,
+      'host': address.host,
+      'port': address.port,
+      'reconnect': reconnect ? 1 : 0,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+}

@@ -1,0 +1,361 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'js8_client.dart';
+import 'station_session.dart';
+import 'statrep.dart';
+import 'traffic.dart';
+
+enum _ReportDelivery { local, radio, backbone }
+
+class ReportForm extends StatefulWidget {
+  const ReportForm({super.key, required this.session});
+  final StationSession session;
+
+  @override
+  State<ReportForm> createState() => _ReportFormState();
+}
+
+class _ReportFormState extends State<ReportForm> {
+  final _form = GlobalKey<FormState>();
+  late final _sender = TextEditingController(
+    text: widget.session.effectiveCallsign,
+  );
+  final _target = TextEditingController();
+  final _grid = TextEditingController();
+  final _remarks = TextEditingController();
+  var _format = ReportFormat.current;
+  var _scope = '1';
+  var _codes = List.filled(12, '4');
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _sender.dispose();
+    _target.dispose();
+    _grid.dispose();
+    _remarks.dispose();
+    super.dispose();
+  }
+
+  Future<void> _finish(_ReportDelivery delivery) async {
+    if (_busy) return;
+    final invalid = _form.currentState!.validateGranularly();
+    if (invalid.isNotEmpty) {
+      await Scrollable.ensureVisible(
+        invalid.first.context,
+        alignment: 0.2,
+        duration: const Duration(milliseconds: 180),
+      );
+      return;
+    }
+    final now = DateTime.now().toUtc();
+    final sender = _sender.text.trim().toUpperCase();
+    final target = _target.text.trim().toUpperCase();
+    final report = StatRep(
+      format: _format,
+      grid: _format == ReportFormat.current
+          ? _grid.text.trim().toUpperCase()
+          : '',
+      scope: _format == ReportFormat.legacy304 ? '1' : _scope,
+      id: StatRep.reportId(now),
+      codes: _codes.join(),
+      remarks: _remarks.text,
+    );
+    final encoded = report.encodeBody();
+    final internet = delivery == _ReportDelivery.backbone;
+    final body = internet ? encoded.replaceFirst('{&%}', '{&%3}') : encoded;
+    final wire = '$sender: $target $body';
+    final destination = internet ? 'CommStat' : 'JS8Call';
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    int? pendingId;
+    var submitted = false;
+    TrafficEntry entry(Direction direction) => TrafficEntry(
+      time: now,
+      kind: TrafficKind.report,
+      direction: direction,
+      source: delivery == _ReportDelivery.radio
+          ? TrafficSource.js8
+          : internet
+          ? TrafficSource.backbone
+          : TrafficSource.local,
+      sender: sender,
+      target: target,
+      body: body,
+      raw: wire,
+      grid: report.grid,
+    );
+
+    try {
+      if (delivery != _ReportDelivery.local) {
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text(internet ? 'Publish to CommStat?' : 'Send via radio?'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (internet)
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 12),
+                      child: Text(
+                        'Your callsign and report will be sent to commstat.app.',
+                      ),
+                    ),
+                  SelectableText(wire),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(internet ? 'Publish' : 'Send'),
+              ),
+            ],
+          ),
+        );
+        if (confirmed != true || !mounted) return;
+        if (internet) {
+          final pending = entry(Direction.uncertain);
+          pendingId = await widget.session.add(pending);
+          final serverId = await widget.session.publishToBackbone(pending);
+          submitted = true;
+          await widget.session.markPublished(pendingId, serverId);
+        } else {
+          await widget.session.client.submitReport(wire, sender, () async {
+            pendingId = await widget.session.add(entry(Direction.uncertain));
+          });
+          submitted = true;
+          await widget.session.markSubmitted(pendingId!);
+        }
+      } else {
+        await widget.session.add(entry(Direction.saved));
+      }
+      if (mounted) {
+        Navigator.pop(context, switch (delivery) {
+          _ReportDelivery.radio => 'Submitted to JS8Call',
+          _ReportDelivery.backbone => 'Published to CommStat',
+          _ReportDelivery.local => 'StatRep saved to field log',
+        });
+      }
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = switch ((pendingId, submitted, error)) {
+          (_, true, _) =>
+            '$destination accepted the report. The log still shows submission unconfirmed.',
+          (_?, false, StateError(:final message)) when internet =>
+            message.toString(),
+          (_?, false, _) =>
+            'Submission unconfirmed. Check $destination before trying again.',
+          (_, _, StateError(:final message)) => message.toString(),
+          _ => 'Could not finish the operation. Check the connection and field log.',
+        };
+      });
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _textField(
+    TextEditingController controller,
+    String label,
+    RegExp pattern,
+    String invalid, {
+    String? hint,
+  }) => TextFormField(
+    controller: controller,
+    enabled: !_busy,
+    autocorrect: false,
+    textCapitalization: TextCapitalization.characters,
+    textInputAction: TextInputAction.next,
+    decoration: InputDecoration(labelText: label, hintText: hint),
+    validator: (value) =>
+        pattern.hasMatch((value ?? '').trim().toUpperCase()) ? null : invalid,
+  );
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.session,
+    builder: (context, _) {
+      final connected = widget.session.client.state == LinkState.online;
+      return Scaffold(
+        appBar: AppBar(title: const Text('New StatRep')),
+        body: Form(
+          key: _form,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DropdownButtonFormField<ReportFormat>(
+                  initialValue: _format,
+                  decoration: const InputDecoration(labelText: 'Format'),
+                  items: [
+                    for (final format in ReportFormat.values)
+                      DropdownMenuItem(
+                        value: format,
+                        child: Text(format.label),
+                      ),
+                  ],
+                  onChanged: _busy
+                      ? null
+                      : (format) => setState(() {
+                          _format = format!;
+                          _scope = '1';
+                          _codes = List.filled(_format.fields.length, '');
+                        }),
+                ),
+                const SizedBox(height: 16),
+                _textField(
+                  _sender,
+                  'Your callsign',
+                  stationPattern,
+                  'Enter a station callsign',
+                ),
+                const SizedBox(height: 12),
+                _textField(
+                  _target,
+                  'Destination',
+                  targetPattern,
+                  'Enter a callsign or @group',
+                  hint: 'Callsign or @group',
+                ),
+                if (_format == ReportFormat.current) ...[
+                  const SizedBox(height: 12),
+                  _textField(
+                    _grid,
+                    'Maidenhead grid',
+                    gridPattern,
+                    'Enter a valid 4, 6, or 8 character grid',
+                    hint: 'EM63',
+                  ),
+                ],
+                if (_format != ReportFormat.legacy304) ...[
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    key: ValueKey(_format),
+                    initialValue: _scope,
+                    decoration: const InputDecoration(labelText: 'Scope'),
+                    items: [
+                      for (final scope in reportScopes.entries)
+                        if (scope.key != '5' ||
+                            _format == ReportFormat.legacy301)
+                          DropdownMenuItem(
+                            value: scope.key,
+                            child: Text(scope.value),
+                          ),
+                    ],
+                    onChanged: _busy
+                        ? null
+                        : (scope) => setState(() => _scope = scope!),
+                  ),
+                ],
+                const SizedBox(height: 24),
+                Text(
+                  'Conditions',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                if (_format == ReportFormat.current)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      onPressed: _busy
+                          ? null
+                          : () => setState(() => _codes = List.filled(12, '1')),
+                      child: const Text('Set all green'),
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                for (var i = 0; i < _format.fields.length; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: DropdownButtonFormField<String>(
+                      key: ValueKey((_format, i, _codes[i])),
+                      initialValue: _codes[i].isEmpty ? null : _codes[i],
+                      decoration: InputDecoration(labelText: _format.fields[i]),
+                      items: [
+                        for (final (index, value)
+                            in _format.choicesFor(i).indexed)
+                          DropdownMenuItem(
+                            value: '${index + 1}',
+                            child: Text(value),
+                          ),
+                      ],
+                      onChanged: _busy
+                          ? null
+                          : (value) => setState(() => _codes[i] = value!),
+                      validator: (value) =>
+                          value == null ? 'Select a condition' : null,
+                    ),
+                  ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: _remarks,
+                  enabled: !_busy,
+                  minLines: 2,
+                  maxLines: 5,
+                  decoration: const InputDecoration(
+                    labelText: 'Remarks (optional)',
+                  ),
+                  validator: (value) =>
+                      StatRep.wireRemarks(value ?? '').length > 500
+                      ? 'Use at most 500 characters in the encoded remarks'
+                      : null,
+                ),
+                const SizedBox(height: 20),
+                if (_busy) const LinearProgressIndicator(),
+                if (_error case final error?) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    error,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: _busy || !connected
+                      ? null
+                      : () => _finish(_ReportDelivery.radio),
+                  icon: const Icon(Icons.cell_tower),
+                  label: const Text('Review and send'),
+                ),
+                OutlinedButton(
+                  onPressed: _busy
+                      ? null
+                      : () => _finish(_ReportDelivery.local),
+                  child: const Text('Save locally'),
+                ),
+                if (widget.session.operator.backbone &&
+                    _format == ReportFormat.current)
+                  OutlinedButton.icon(
+                    onPressed: _busy || widget.session.effectiveCallsign.isEmpty
+                        ? null
+                        : () => _finish(_ReportDelivery.backbone),
+                    icon: const Icon(Icons.cloud_upload_outlined),
+                    label: const Text('Review and publish online'),
+                  ),
+                if (!connected)
+                  const Text(
+                    'Connect to JS8Call to send by radio.',
+                    textAlign: TextAlign.center,
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
