@@ -19,16 +19,18 @@ class PrivacyScreen extends StatelessWidget {
         'your settings.',
     'JS8Call':
         'CommStat Go connects to the station you configure. When you choose to '
-        'send a report, it passes the report to your JS8Call station for radio '
+        'send a report or message, it passes it to your JS8Call station for radio '
         'transmission. Other stations may receive and keep it.',
     'Optional internet features':
         'If you enable the CommStat backbone, sync requests send your callsign '
-        'and feed position to commstat.app. Publishing sends the report and '
+        'and feed position to commstat.app. Publishing sends the report or message and '
         'callsign you confirm. A configured headline feed receives requests '
         'from your device, and article links open in your browser. These '
         'services handle their own records.',
     'Notifications':
-        'Alerts are created on your device for eligible traffic. Your device '
+        'Alerts are created on your device for eligible traffic. If you turn on background '
+        'operation, a persistent notification keeps the app connected to JS8Call. '
+        'Your device '
         'notification settings control what appears on the lock screen.',
   };
 
