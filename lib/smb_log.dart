@@ -139,7 +139,7 @@ class SmbLogReader {
       rethrow;
     } catch (error) {
       await close();
-      throw SmbLogException(_describe(error));
+      throw SmbLogException(_describe(error, location.host));
     }
   }
 
@@ -151,20 +151,42 @@ class SmbLogReader {
     } catch (_) {}
   }
 
-  static String _describe(Object error) {
-    final text = error.toString().toLowerCase();
-    if (text.contains('logon') ||
-        text.contains('access') ||
-        text.contains('password') ||
-        text.contains('denied')) {
-      return 'The share refused the login. Check the username, password, and domain.';
-    }
-    if (text.contains('socket') ||
-        text.contains('connect') ||
-        text.contains('timed out') ||
-        text.contains('host')) {
-      return 'Could not reach the server. Check the address and that this phone is on the same network.';
-    }
-    return 'The network share is unavailable. The app will retry automatically.';
-  }
+  static String _describe(Object error, String host) =>
+      describeSmbError(error, host);
 }
+
+bool _isIpAddress(String host) =>
+    RegExp(r'^\d{1,3}(\.\d{1,3}){3}$').hasMatch(host) || host.contains(':');
+
+/// Turns a connection failure into advice. A computer name that this phone
+/// cannot resolve is the common case, so it gets its own message.
+String describeSmbError(Object error, String host) {
+  final text = error.toString().toLowerCase();
+  if (text.contains('logon') ||
+      text.contains('password') ||
+      text.contains('denied') ||
+      text.contains('access is')) {
+    return 'The share refused the login. Check the username, password, and domain.';
+  }
+  final lookup =
+      text.contains('failed host lookup') ||
+      text.contains('no address associated') ||
+      text.contains('unknownhost') ||
+      text.contains('nodename') ||
+      text.contains('name or service');
+  if (lookup || (!_isIpAddress(host) && _reachFailure(text))) {
+    return "Could not find $host. Phones often cannot look up Windows computer names, so use the computer's IP address instead, such as \\\\192.168.1.50\\JS8Call\\DIRECTED.TXT.";
+  }
+  if (_reachFailure(text)) {
+    return 'Could not connect to $host. Check that the computer is on, the phone is on the same Wi-Fi, and file sharing is allowed in the Windows firewall.';
+  }
+  return 'The network share is unavailable. The app will retry automatically.';
+}
+
+bool _reachFailure(String text) =>
+    text.contains('socket') ||
+    text.contains('connect') ||
+    text.contains('timed out') ||
+    text.contains('timeout') ||
+    text.contains('host') ||
+    text.contains('unreachable');

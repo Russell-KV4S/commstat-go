@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:commstat_go/smb_log.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -42,5 +43,23 @@ void main() {
     expect(again.token, location.token);
     expect(again.password, 'p');
     expect(again.domain, 'WORK');
+  });
+
+  test('a computer name that fails to connect suggests the IP address', () {
+    final text = describeSmbError(const SocketException('x'), 'asus-l');
+    expect(text, contains('IP address'));
+    expect(text, contains('asus-l'));
+  });
+
+  test('an IP address that fails to connect checks the network', () {
+    final text = describeSmbError(const SocketException('x'), '192.168.1.5');
+    expect(text, contains('same Wi-Fi'));
+  });
+
+  test('a refused login is still reported as a login problem', () {
+    expect(
+      describeSmbError(Exception('Logon failure'), 'asus-l'),
+      contains('refused the login'),
+    );
   });
 }
