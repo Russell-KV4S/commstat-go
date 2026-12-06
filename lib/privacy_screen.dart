@@ -25,7 +25,9 @@ class PrivacyScreen extends StatelessWidget {
         'If you enable the CommStat backbone, sync requests send your callsign '
         'and feed position to commstat.app. Publishing sends the report or message and '
         'callsign you confirm. A configured headline feed receives requests '
-        'from your device, and article links open in your browser. These '
+        'from your device, and article links open in your browser. If you turn on the '
+        'street map, your device requests map tiles for the area you view from '
+        'the tile server you choose, and keeps them for offline use. These '
         'services handle their own records.',
     'Notifications':
         'Alerts are created on your device for eligible traffic. If you turn on background '

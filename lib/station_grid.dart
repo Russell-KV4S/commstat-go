@@ -137,3 +137,33 @@ class StationPin {
     );
   }
 }
+
+/// Great-circle distance in kilometers.
+double distanceKm(LatLng a, LatLng b) {
+  const radius = 6371.0088;
+  double rad(double degrees) => degrees * pi / 180;
+  final dLat = rad(b.latitude - a.latitude);
+  final dLon = rad(b.longitude - a.longitude);
+  final h =
+      pow(sin(dLat / 2), 2) +
+      cos(rad(a.latitude)) * cos(rad(b.latitude)) * pow(sin(dLon / 2), 2);
+  return 2 * radius * asin(min(1.0, sqrt(h)));
+}
+
+/// Initial compass bearing from [a] to [b], 0 to 359 degrees.
+int bearingDegrees(LatLng a, LatLng b) {
+  double rad(double degrees) => degrees * pi / 180;
+  final dLon = rad(b.longitude - a.longitude);
+  final y = sin(dLon) * cos(rad(b.latitude));
+  final x =
+      cos(rad(a.latitude)) * sin(rad(b.latitude)) -
+      sin(rad(a.latitude)) * cos(rad(b.latitude)) * cos(dLon);
+  return ((atan2(y, x) * 180 / pi) + 360).round() % 360;
+}
+
+/// "152 km / 94 mi, 045°" from [from] to [to].
+String describeRoute(LatLng from, LatLng to) {
+  final km = distanceKm(from, to);
+  final bearing = bearingDegrees(from, to).toString().padLeft(3, '0');
+  return '${km.round()} km / ${(km * 0.621371).round()} mi, $bearing°';
+}

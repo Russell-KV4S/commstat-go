@@ -2,7 +2,7 @@
 name: commstat_go
 description: A mobile field companion for JS8Call and CommStat.
 publish_to: 'none'
-version: 0.7.1+14
+version: 0.7.2+15
 
 environment:
   sdk: ^3.14.0
@@ -14,6 +14,7 @@ dependencies:
   flutter_map: ^8.4.0
   flutter_secure_storage: ^11.2.0
   latlong2: ^0.10.1
+  path_provider: ^2.1.5
   material_ui: ^1.1.0
   shared_preferences: ^2.5.6
   smb_connect: ^0.0.9

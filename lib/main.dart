@@ -396,6 +396,7 @@ class _FieldScreenState extends State<FieldScreen> {
                         ? StationMap(
                             log: _session.log,
                             changes: _session.changes,
+                            me: _session.effectiveCallsign,
                           )
                         : _logView(),
                   ),

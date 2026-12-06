@@ -1,16 +1,27 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'field_log.dart';
+import 'map_tiles.dart';
+import 'offline_map_screen.dart';
 import 'station_grid.dart';
 
 class StationMap extends StatefulWidget {
-  const StationMap({super.key, required this.log, required this.changes});
+  const StationMap({
+    super.key,
+    required this.log,
+    required this.changes,
+    this.me = '',
+  });
   final FieldLog log;
   final Stream<void> changes;
+
+  /// The operator's callsign, used to find their own position.
+  final String me;
 
   @override
   State<StationMap> createState() => _StationMapState();
@@ -19,6 +30,8 @@ class StationMap extends StatefulWidget {
 class _StationMapState extends State<StationMap> {
   final _controller = MapController();
   final _tiles = AssetTileProvider();
+  final _settings = MapSettings();
+  TileCache? _cache;
   late Future<List<StationPin>> _stations;
   late final StreamSubscription<void> _subscription;
   Timer? _debounce;
@@ -27,12 +40,85 @@ class _StationMapState extends State<StationMap> {
   void initState() {
     super.initState();
     _stations = widget.log.stations();
+    unawaited(_settings.load());
+    unawaited(_openCache());
     _subscription = widget.changes.listen((_) {
       _debounce ??= Timer(const Duration(milliseconds: 300), () {
         _debounce = null;
         if (mounted) _reload();
       });
     });
+  }
+
+  Future<void> _openCache() async {
+    try {
+      final cache = await TileCache.open();
+      unawaited(cache.prune(300 * 1024 * 1024));
+      if (mounted) setState(() => _cache = cache);
+    } catch (_) {
+      // Street maps stay off if the device has no usable storage.
+    }
+  }
+
+  LatLng? _mine(List<StationPin> pins) {
+    final grid = maidenheadCenter(_settings.myGrid);
+    if (grid != null) {
+      return LatLng(max(-85.051, min(85.051, grid.latitude)), grid.longitude);
+    }
+    String base(String call) => call.split('/').first.toUpperCase();
+    if (widget.me.isEmpty) return null;
+    for (final pin in pins) {
+      if (base(pin.callsign) == base(widget.me) && pin.grid.isNotEmpty) {
+        return pin.mapPoint;
+      }
+    }
+    return null;
+  }
+
+  Future<void> _setMyGrid() async {
+    final field = TextEditingController(text: _settings.myGrid);
+    final saved = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('My grid square'),
+        content: TextField(
+          controller: field,
+          autofocus: true,
+          textCapitalization: TextCapitalization.characters,
+          decoration: const InputDecoration(
+            labelText: 'Maidenhead grid',
+            helperMaxLines: 3,
+            helperText: 'For example EM63 or EM63ab. Leave empty to use your last reported grid.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final value = field.text.trim().toUpperCase();
+              if (value.isEmpty || maidenheadCenter(value) != null) {
+                Navigator.pop(context, value);
+              }
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    field.dispose();
+    if (saved != null) await _settings.setMyGrid(saved);
+  }
+
+  Future<void> _openOffline() async {
+    final bounds = _controller.camera.visibleBounds;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => OfflineMapScreen(settings: _settings, bounds: bounds),
+      ),
+    );
   }
 
   void _reload() => setState(() => _stations = widget.log.stations());
@@ -42,6 +128,7 @@ class _StationMapState extends State<StationMap> {
     _debounce?.cancel();
     unawaited(_subscription.cancel());
     _controller.dispose();
+    _settings.dispose();
     super.dispose();
   }
 
@@ -53,64 +140,17 @@ class _StationMapState extends State<StationMap> {
   );
 
   Future<void> _showStations(List<StationPin> pins) async {
+    final mine = _mine(pins);
     final selected = await showModalBottomSheet<StationPin>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (context) => SafeArea(
-        child: FractionallySizedBox(
-          heightFactor: 0.60,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-                child: Text(
-                  'Stations',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-              ),
-              Expanded(
-                child: ListView.builder(
-                  itemCount: pins.length,
-                  itemBuilder: (context, i) {
-                    final pin = pins[i];
-                    final location = DateTime.fromMillisecondsSinceEpoch(
-                      pin.positionTime,
-                    ).toLocal();
-                    final locale = MaterialLocalizations.of(context);
-                    final position =
-                        '${locale.formatShortDate(location)} '
-                        '${locale.formatTimeOfDay(TimeOfDay.fromDateTime(location))}';
-                    return ListTile(
-                      leading: Icon(Icons.place, color: _pinColor(pin.status)),
-                      title: Text(pin.callsign),
-                      subtitle: Text(
-                        [
-                          '${pin.grid} · $position',
-                          pin.status.label,
-                          if (pin.reportGrid.isNotEmpty &&
-                              pin.reportGrid != pin.grid)
-                            'Report grid ${pin.reportGrid}',
-                        ].join('\n'),
-                      ),
-                      isThreeLine: true,
-                      trailing: const Icon(Icons.my_location),
-                      onTap: () => Navigator.pop(context, pin),
-                    );
-                  },
-                ),
-              ),
-              const Padding(
-                padding: EdgeInsets.fromLTRB(20, 6, 20, 14),
-                child: Text('Pins show the center of a Maidenhead grid cell.'),
-              ),
-            ],
-          ),
-        ),
-      ),
+      builder: (context) =>
+          _StationList(pins: pins, mine: mine, color: _pinColor),
     );
-    if (selected != null && mounted) _controller.move(selected.mapPoint, 8);
+    if (selected != null && mounted) {
+      _controller.move(selected.mapPoint, _settings.streets ? 11 : 8);
+    }
   }
 
   Color _pinColor(StationStatus status) => switch (status) {
@@ -124,7 +164,12 @@ class _StationMapState extends State<StationMap> {
   };
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<List<StationPin>>(
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _settings,
+    builder: (context, _) => _buildMap(context),
+  );
+
+  Widget _buildMap(BuildContext context) => FutureBuilder<List<StationPin>>(
     future: _stations,
     builder: (context, snapshot) {
       if (snapshot.hasError) {
@@ -138,6 +183,7 @@ class _StationMapState extends State<StationMap> {
       }
       final pins = snapshot.data;
       if (pins == null) return const Center(child: CircularProgressIndicator());
+      final mine = _mine(pins);
       final cells = <LatLng, List<StationPin>>{};
       for (final pin in pins) {
         (cells[pin.mapPoint] ??= []).add(pin);
@@ -169,17 +215,46 @@ class _StationMapState extends State<StationMap> {
                     urlTemplate: 'assets/basemap/{z}_{x}_{y}.webp',
                     tileProvider: _tiles,
                     maxNativeZoom: 3,
-                    maxZoom: 12,
+                    maxZoom: 18,
                     tileDisplay: const TileDisplay.instantaneous(),
                   ),
+                  if (_settings.streets && _cache != null)
+                    TileLayer(
+                      key: ValueKey(_settings.tileUrl),
+                      urlTemplate: _settings.tileUrl,
+                      tileProvider: CachedTileProvider(
+                        template: _settings.tileUrl,
+                        cache: _cache!,
+                        online: true,
+                      ),
+                      maxNativeZoom: 19,
+                      maxZoom: 18,
+                      userAgentPackageName: 'com.example.commstat_go',
+                      errorTileCallback: (tile, error, stackTrace) {},
+                    ),
                   MarkerLayer(
                     markers: [
+                      if (mine != null)
+                        Marker(
+                          point: mine,
+                          width: 36,
+                          height: 36,
+                          child: const Tooltip(
+                            message: 'You',
+                            child: Icon(
+                              Icons.home,
+                              color: Colors.white,
+                              size: 30,
+                              shadows: [Shadow(blurRadius: 4)],
+                            ),
+                          ),
+                        ),
                       for (final cell in cells.entries)
                         Marker(
                           point: cell.key,
                           width: 48,
                           height: 48,
-                          child: _marker(cell.value),
+                          child: _marker(cell.value, mine),
                         ),
                     ],
                   ),
@@ -214,6 +289,28 @@ class _StationMapState extends State<StationMap> {
                           icon: const Icon(Icons.fit_screen),
                           tooltip: 'Fit all stations',
                         ),
+                        IconButton(
+                          onPressed: () =>
+                              _settings.setStreets(!_settings.streets),
+                          icon: Icon(
+                            _settings.streets
+                                ? Icons.layers
+                                : Icons.layers_outlined,
+                          ),
+                          tooltip: _settings.streets
+                              ? 'Hide street map'
+                              : 'Show street map',
+                        ),
+                        IconButton(
+                          onPressed: _openOffline,
+                          icon: const Icon(Icons.download_for_offline_outlined),
+                          tooltip: 'Offline map',
+                        ),
+                        IconButton(
+                          onPressed: _setMyGrid,
+                          icon: const Icon(Icons.home_outlined),
+                          tooltip: 'My grid square',
+                        ),
                       ],
                     ),
                   ),
@@ -239,11 +336,18 @@ class _StationMapState extends State<StationMap> {
                 child: Material(
                   color: Theme.of(context).colorScheme.surface,
                   borderRadius: BorderRadius.circular(8),
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
                     child: Text(
-                      'Made with Natural Earth',
-                      style: TextStyle(fontSize: 10),
+                      _settings.streets
+                          ? (isPublicTileUrl(_settings.tileUrl)
+                                ? '$mapAttribution · Natural Earth'
+                                : 'Street map: ${Uri.tryParse(_settings.tileUrl.replaceAll('{', '').replaceAll('}', ''))?.host ?? 'custom'} · Natural Earth')
+                          : 'Made with Natural Earth',
+                      style: const TextStyle(fontSize: 10),
                     ),
                   ),
                 ),
@@ -255,13 +359,14 @@ class _StationMapState extends State<StationMap> {
     },
   );
 
-  Widget _marker(List<StationPin> pins) {
+  Widget _marker(List<StationPin> pins, LatLng? mine) {
     final multiple = pins.length > 1;
     final pin = pins.first;
     return Tooltip(
       message: multiple
           ? '${pins.length} stations at ${pin.grid}'
-          : '${pin.callsign}, ${pin.grid}, ${pin.status.label}',
+          : '${pin.callsign}, ${pin.grid}, ${pin.status.label}'
+                '${mine == null ? '' : '\n${describeRoute(mine, pin.mapPoint)}'}',
       child: Material(
         color: multiple ? const Color(0xff455a70) : _pinColor(pin.status),
         shape: const CircleBorder(
@@ -280,6 +385,116 @@ class _StationMapState extends State<StationMap> {
                     ),
                   )
                 : const Icon(Icons.place, color: Colors.white, size: 24),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StationList extends StatefulWidget {
+  const _StationList({
+    required this.pins,
+    required this.mine,
+    required this.color,
+  });
+
+  final List<StationPin> pins;
+  final LatLng? mine;
+  final Color Function(StationStatus) color;
+
+  @override
+  State<_StationList> createState() => _StationListState();
+}
+
+class _StationListState extends State<_StationList> {
+  String _query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final query = _query.trim().toUpperCase();
+    final shown = [
+      for (final pin in widget.pins)
+        if (query.isEmpty ||
+            pin.callsign.toUpperCase().contains(query) ||
+            pin.grid.toUpperCase().startsWith(query))
+          pin,
+    ];
+    final locale = MaterialLocalizations.of(context);
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.of(context).viewInsets.bottom,
+        ),
+        child: FractionallySizedBox(
+          heightFactor: 0.60,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+                child: Text(
+                  'Stations',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: TextField(
+                  textCapitalization: TextCapitalization.characters,
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search),
+                    hintText: 'Find a callsign or grid',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  onChanged: (value) => setState(() => _query = value),
+                ),
+              ),
+              Expanded(
+                child: shown.isEmpty
+                    ? const Center(child: Text('No matching stations'))
+                    : ListView.builder(
+                        itemCount: shown.length,
+                        itemBuilder: (context, i) {
+                          final pin = shown[i];
+                          final location = DateTime.fromMillisecondsSinceEpoch(
+                            pin.positionTime,
+                          ).toLocal();
+                          final position =
+                              '${locale.formatShortDate(location)} '
+                              '${locale.formatTimeOfDay(TimeOfDay.fromDateTime(location))}';
+                          return ListTile(
+                            leading: Icon(
+                              Icons.place,
+                              color: widget.color(pin.status),
+                            ),
+                            title: Text(pin.callsign),
+                            subtitle: Text(
+                              [
+                                '${pin.grid} · $position',
+                                pin.status.label,
+                                if (widget.mine != null)
+                                  describeRoute(widget.mine!, pin.mapPoint),
+                                if (pin.reportGrid.isNotEmpty &&
+                                    pin.reportGrid != pin.grid)
+                                  'Report grid ${pin.reportGrid}',
+                              ].join('\n'),
+                            ),
+                            isThreeLine: true,
+                            trailing: const Icon(Icons.my_location),
+                            onTap: () => Navigator.pop(context, pin),
+                          );
+                        },
+                      ),
+              ),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 6, 20, 14),
+                child: Text(
+                  'Pins show the center of a Maidenhead grid cell, so distances are approximate.',
+                ),
+              ),
+            ],
           ),
         ),
       ),
