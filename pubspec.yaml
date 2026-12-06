@@ -2,7 +2,7 @@
 name: commstat_go
 description: A mobile field companion for JS8Call and CommStat.
 publish_to: 'none'
-version: 0.7.5+18
+version: 0.7.6+19
 
 environment:
   sdk: ^3.14.0
@@ -31,3 +31,5 @@ flutter:
   uses-material-design: true
   assets:
     - assets/basemap/
+    # Buy Me a Coffee's own button image, theirs and not covered by this project's licence.
+    - assets/buy-me-a-coffee.png

@@ -42,7 +42,7 @@ Basemap data comes from [Natural Earth 1:110m countries](https://github.com/nvke
 
 ## License
 
-Copyright (C) 2026 KV4S. CommStat Go is free software under the [GNU General Public License](LICENSE), version 3 or later. It comes with no warranty.
+Copyright (C) 2026 KV4S. CommStat Go is free software under the [GNU General Public License](LICENSE), version 3 or later. It comes with no warranty. The Buy Me a Coffee button image (`assets/buy-me-a-coffee.png`) is theirs and is not covered by that license.
 
 ## Development and build
 

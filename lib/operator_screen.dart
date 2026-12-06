@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'background_mode.dart';
 import 'operator_options.dart';
 import 'station_session.dart';
+import 'support_card.dart';
 
 class OperatorScreen extends StatefulWidget {
   const OperatorScreen({
@@ -89,6 +90,7 @@ class _OperatorScreenState extends State<OperatorScreen> {
         body: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            const SupportCard(),
             TextField(
               controller: _callsign,
               enabled: !_saving,
