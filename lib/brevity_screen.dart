@@ -212,3 +212,65 @@ class _BrevityScreenState extends State<BrevityScreen> {
     );
   }
 }
+
+/// The plain-English meaning of any Brevity code in [text]; empty when none.
+class BrevityDecodedView extends StatelessWidget {
+  const BrevityDecodedView({super.key, required this.text});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!brevityCodePattern.hasMatch(text.toUpperCase())) {
+      return const SizedBox.shrink();
+    }
+    return FutureBuilder(
+      future: decodeBrevity(text),
+      builder: (context, snapshot) {
+        final decoded = snapshot.data ?? const [];
+        if (decoded.isEmpty) return const SizedBox.shrink();
+        final theme = Theme.of(context);
+        return Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final item in decoded)
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Brevity ${item.code} · ${item.title}',
+                          style: theme.textTheme.titleSmall,
+                        ),
+                        const SizedBox(height: 6),
+                        for (final (caption, name) in item.lines)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 2),
+                            child: Text.rich(
+                              TextSpan(
+                                children: [
+                                  TextSpan(
+                                    text: '$caption: ',
+                                    style: TextStyle(
+                                      color: theme.colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                  TextSpan(text: name),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}

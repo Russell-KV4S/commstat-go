@@ -17,6 +17,7 @@ import 'report_form.dart';
 import 'station_map.dart';
 import 'station_session.dart';
 import 'statrep.dart';
+import 'brevity_screen.dart';
 import 'channel_badge.dart';
 import 'saved_groups.dart';
 import 'traffic.dart';
@@ -687,6 +688,7 @@ class _TrafficDetail extends StatelessWidget {
                 );
               },
             ),
+            BrevityDecodedView(text: report.remarks),
             const Divider(),
           ],
           Text('Wire text', style: Theme.of(context).textTheme.titleSmall),

@@ -293,3 +293,35 @@ String insertBrevityCode(String remarks, String code) {
   if (_anyCase.hasMatch(text)) return text.replaceFirst(_anyCase, code);
   return text.isEmpty ? code : '$text $code';
 }
+
+/// One decoded code: the list title and a "Caption: choice" line per field.
+class BrevityDecoded {
+  const BrevityDecoded(this.code, this.title, this.lines);
+  final String code, title;
+  final List<(String, String)> lines;
+}
+
+/// Every Brevity code found in [text], decoded with the bundled lists.
+/// A code whose list is not bundled, or that is not a known list, is skipped.
+Future<List<BrevityDecoded>> decodeBrevity(String text) async {
+  final found = <BrevityDecoded>[];
+  for (final match in brevityCodePattern.allMatches(text.toUpperCase())) {
+    final selection = BrevitySelection.parse(match[0]!);
+    if (selection == null) continue;
+    final BrevityData data;
+    try {
+      data = await BrevityData.load(selection.list);
+    } catch (_) {
+      continue;
+    }
+    final event = selection.codes[BrevityField.event];
+    final lines = <(String, String)>[];
+    for (final field in BrevityField.values) {
+      final code = selection.codes[field]!;
+      final name = data.nameOf(field, code, event: event);
+      lines.add((data.label(field), name.isEmpty ? '($code)' : name));
+    }
+    found.add(BrevityDecoded(match[0]!, data.title, lines));
+  }
+  return found;
+}

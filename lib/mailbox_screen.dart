@@ -7,6 +7,7 @@ import 'operator_options.dart';
 import 'mail_message.dart';
 import 'station_session.dart';
 import 'statrep.dart';
+import 'brevity_screen.dart';
 import 'channel_badge.dart';
 import 'saved_groups.dart';
 import 'traffic.dart';
@@ -259,6 +260,7 @@ class _MailDetailScreenState extends State<MailDetailScreen> {
             message.text,
             style: Theme.of(context).textTheme.bodyLarge,
           ),
+          BrevityDecodedView(text: message.text),
           const SizedBox(height: 24),
           if (!mine)
             FilledButton.icon(

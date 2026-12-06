@@ -59,4 +59,13 @@ void main() {
       isTrue,
     );
   });
+
+  test('decodes a code found in remarks', () async {
+    final found = await decodeBrevity('storm damage 1MHBADBB please');
+    expect(found, hasLength(1));
+    expect(found.single.code, '1MHBADBB');
+    expect(found.single.lines, hasLength(7));
+    expect(found.single.lines.first.$2, isNotEmpty);
+    expect(await decodeBrevity('no code here'), isEmpty);
+  });
 }
