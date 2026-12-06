@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'brevity.dart';
+import 'brevity_screen.dart';
 import 'js8_client.dart';
 import 'station_session.dart';
 import 'statrep.dart';
@@ -215,6 +217,36 @@ class _ReportFormState extends State<ReportForm> {
         pattern.hasMatch((value ?? '').trim().toUpperCase()) ? null : invalid,
   );
 
+  Widget _condition(int i) => DropdownButtonFormField<String>(
+    key: ValueKey((_format, i, _codes[i])),
+    initialValue: _codes[i].isEmpty ? null : _codes[i],
+    isExpanded: true,
+    decoration: InputDecoration(labelText: _format.fields[i], isDense: true),
+    items: [
+      for (final (index, value) in _format.choicesFor(i).indexed)
+        DropdownMenuItem(
+          value: '${index + 1}',
+          child: Text(value, overflow: TextOverflow.ellipsis),
+        ),
+    ],
+    onChanged: _busy ? null : (value) => setState(() => _codes[i] = value!),
+    validator: (value) => value == null ? 'Select' : null,
+  );
+
+  Future<void> _brevity() async {
+    final code = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => BrevityScreen(
+          initial:
+              brevityCodePattern.firstMatch(_remarks.text.toUpperCase())?[0] ??
+              '',
+        ),
+      ),
+    );
+    if (code == null || !mounted) return;
+    setState(() => _remarks.text = insertBrevityCode(_remarks.text, code));
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.session,
@@ -247,87 +279,106 @@ class _ReportFormState extends State<ReportForm> {
                           _codes = List.filled(_format.fields.length, '');
                         }),
                 ),
-                const SizedBox(height: 16),
-                _textField(
-                  _sender,
-                  'Your callsign',
-                  stationPattern,
-                  'Enter a station callsign',
+                const SizedBox(height: 12),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: _textField(
+                        _sender,
+                        'Your callsign',
+                        stationPattern,
+                        'Enter a callsign',
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _textField(
+                        _target,
+                        'Destination',
+                        targetPattern,
+                        'Callsign or @group',
+                        hint: 'Callsign or @group',
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 12),
-                _textField(
-                  _target,
-                  'Destination',
-                  targetPattern,
-                  'Enter a callsign or @group',
-                  hint: 'Callsign or @group',
-                ),
-                if (_format == ReportFormat.current) ...[
-                  const SizedBox(height: 12),
-                  _textField(
-                    _grid,
-                    'Maidenhead grid',
-                    gridPattern,
-                    'Enter a valid 4, 6, or 8 character grid',
-                    hint: 'EM63',
-                  ),
-                ],
-                if (_format != ReportFormat.legacy304) ...[
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    key: ValueKey(_format),
-                    initialValue: _scope,
-                    decoration: const InputDecoration(labelText: 'Scope'),
-                    items: [
-                      for (final scope in reportScopes.entries)
-                        if (scope.key != '5' ||
-                            _format == ReportFormat.legacy301)
-                          DropdownMenuItem(
-                            value: scope.key,
-                            child: Text(scope.value),
-                          ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (_format == ReportFormat.current) ...[
+                      Expanded(
+                        child: _textField(
+                          _grid,
+                          'Maidenhead grid',
+                          gridPattern,
+                          'Enter a valid 4, 6, or 8 character grid',
+                          hint: 'EM63',
+                        ),
+                      ),
+                      const SizedBox(width: 10),
                     ],
-                    onChanged: _busy
-                        ? null
-                        : (scope) => setState(() => _scope = scope!),
-                  ),
-                ],
-                const SizedBox(height: 24),
-                Text(
-                  'Conditions',
-                  style: Theme.of(context).textTheme.titleLarge,
+                    if (_format != ReportFormat.legacy304)
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          key: ValueKey(_format),
+                          initialValue: _scope,
+                          isExpanded: true,
+                          decoration: const InputDecoration(labelText: 'Scope'),
+                          items: [
+                            for (final scope in reportScopes.entries)
+                              if (scope.key != '5' ||
+                                  _format == ReportFormat.legacy301)
+                                DropdownMenuItem(
+                                  value: scope.key,
+                                  child: Text(
+                                    scope.value,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                          ],
+                          onChanged: _busy
+                              ? null
+                              : (scope) => setState(() => _scope = scope!),
+                        ),
+                      ),
+                  ],
                 ),
-                if (_format == ReportFormat.current)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton(
-                      onPressed: _busy
-                          ? null
-                          : () => setState(() => _codes = List.filled(12, '1')),
-                      child: const Text('Set all green'),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Conditions',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
                     ),
-                  ),
-                const SizedBox(height: 8),
-                for (var i = 0; i < _format.fields.length; i++)
+                    if (_format == ReportFormat.current)
+                      TextButton(
+                        onPressed: _busy
+                            ? null
+                            : () =>
+                                  setState(() => _codes = List.filled(12, '1')),
+                        child: const Text('Set all green'),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                for (var i = 0; i < _format.fields.length; i += 2)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 10),
-                    child: DropdownButtonFormField<String>(
-                      key: ValueKey((_format, i, _codes[i])),
-                      initialValue: _codes[i].isEmpty ? null : _codes[i],
-                      decoration: InputDecoration(labelText: _format.fields[i]),
-                      items: [
-                        for (final (index, value)
-                            in _format.choicesFor(i).indexed)
-                          DropdownMenuItem(
-                            value: '${index + 1}',
-                            child: Text(value),
-                          ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: _condition(i)),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: i + 1 < _format.fields.length
+                              ? _condition(i + 1)
+                              : const SizedBox.shrink(),
+                        ),
                       ],
-                      onChanged: _busy
-                          ? null
-                          : (value) => setState(() => _codes[i] = value!),
-                      validator: (value) =>
-                          value == null ? 'Select a condition' : null,
                     ),
                   ),
                 const SizedBox(height: 10),
@@ -344,7 +395,15 @@ class _ReportFormState extends State<ReportForm> {
                       ? 'Use at most 500 characters in the encoded remarks'
                       : null,
                 ),
-                const SizedBox(height: 20),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    onPressed: _busy ? null : _brevity,
+                    icon: const Icon(Icons.pin_outlined),
+                    label: const Text('Brevity code'),
+                  ),
+                ),
+                const SizedBox(height: 8),
                 if (_busy) const LinearProgressIndicator(),
                 if (_error case final error?) ...[
                   const SizedBox(height: 12),
@@ -375,21 +434,33 @@ class _ReportFormState extends State<ReportForm> {
                     icon: const Icon(Icons.public),
                     label: const Text('Review and send radio + online'),
                   ),
-                OutlinedButton(
-                  onPressed: _busy
-                      ? null
-                      : () => _finish(_ReportDelivery.local),
-                  child: const Text('Save locally'),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: _busy
+                            ? null
+                            : () => _finish(_ReportDelivery.local),
+                        child: const Text('Save locally'),
+                      ),
+                    ),
+                    if (widget.session.operator.backbone &&
+                        _format == ReportFormat.current) ...[
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed:
+                              _busy || widget.session.effectiveCallsign.isEmpty
+                              ? null
+                              : () => _finish(_ReportDelivery.backbone),
+                          icon: const Icon(Icons.cloud_upload_outlined),
+                          label: const Text('Publish online'),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
-                if (widget.session.operator.backbone &&
-                    _format == ReportFormat.current)
-                  OutlinedButton.icon(
-                    onPressed: _busy || widget.session.effectiveCallsign.isEmpty
-                        ? null
-                        : () => _finish(_ReportDelivery.backbone),
-                    icon: const Icon(Icons.cloud_upload_outlined),
-                    label: const Text('Review and publish online'),
-                  ),
                 if (!connected)
                   const Text(
                     'Connect to JS8Call to send by radio.',
