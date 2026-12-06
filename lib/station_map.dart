@@ -108,7 +108,6 @@ class _StationMapState extends State<StationMap> {
         ],
       ),
     );
-    field.dispose();
     if (saved != null) await _settings.setMyGrid(saved);
   }
 
