@@ -96,7 +96,12 @@ class StationSession extends ChangeNotifier {
   Future<void> _notify(int id, TrafficEntry entry) async {
     if (!operator.notifications || _closed) return;
     try {
-      await _alerts.show(id, entry, effectiveCallsign);
+      await _alerts.show(
+        id,
+        entry,
+        effectiveCallsign,
+        allReports: operator.allReports,
+      );
     } catch (error) {
       debugPrint('CommStat Go local notification failed: ${error.runtimeType}');
     }
@@ -178,7 +183,12 @@ class StationSession extends ChangeNotifier {
   Future<bool> _showFreshAlert(int id, TrafficEntry entry) async {
     if (!operator.notifications || _closed) return false;
     try {
-      return await _alerts.show(id, entry, effectiveCallsign);
+      return await _alerts.show(
+        id,
+        entry,
+        effectiveCallsign,
+        allReports: operator.allReports,
+      );
     } catch (error) {
       debugPrint(
         'CommStat Go traffic notification failed: ${error.runtimeType}',

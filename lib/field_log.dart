@@ -27,7 +27,7 @@ class FieldLog {
     try {
       return await openDatabase(
         '${await getDatabasesPath()}/commstat_go.db',
-        version: 5,
+        version: 6,
         onCreate: (db, _) async {
           await db.execute('''
             CREATE TABLE traffic (
@@ -52,6 +52,7 @@ class FieldLog {
           await _createVersionThree(db);
           await _createVersionFour(db);
           await _createVersionFive(db);
+          await _createVersionSix(db);
         },
         onUpgrade: (db, oldVersion, _) async {
           if (oldVersion < 2) {
@@ -61,6 +62,7 @@ class FieldLog {
           if (oldVersion < 3) await _createVersionThree(db);
           if (oldVersion < 4) await _createVersionFour(db);
           if (oldVersion < 5) await _createVersionFive(db);
+          if (oldVersion < 6) await _createVersionSix(db);
         },
       );
     } catch (_) {
@@ -126,6 +128,13 @@ class FieldLog {
         caught_up INTEGER NOT NULL
       )
     ''');
+  }
+
+  /// Lets the operator ask for an alert on every StatRep, not just priority ones.
+  Future<void> _createVersionSix(DatabaseExecutor db) async {
+    await db.execute(
+      'ALTER TABLE operator_settings ADD COLUMN all_reports INTEGER NOT NULL DEFAULT 0',
+    );
   }
 
   /// Messages become their own kind, with a table remembering which are read.

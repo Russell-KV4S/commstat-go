@@ -23,6 +23,7 @@ class _OperatorScreenState extends State<OperatorScreen> {
   );
   late bool _notifications = widget.session.operator.notifications;
   late bool _backbone = widget.session.operator.backbone;
+  late bool _allReports = widget.session.operator.allReports;
   bool _saving = false;
   String? _error;
 
@@ -51,6 +52,7 @@ class _OperatorScreenState extends State<OperatorScreen> {
           callsign: call,
           backbone: _backbone,
           notifications: _notifications,
+          allReports: _allReports,
         ),
         requestAlerts: _notifications && !widget.session.operator.notifications,
       );
@@ -80,6 +82,7 @@ class _OperatorScreenState extends State<OperatorScreen> {
       final dirty =
           _callsign.text.trim().toUpperCase() != session.operator.callsign ||
           _notifications != session.operator.notifications ||
+          _allReports != session.operator.allReports ||
           _backbone != session.operator.backbone;
       return Scaffold(
         appBar: AppBar(title: const Text('Notifications and backbone')),
@@ -110,6 +113,16 @@ class _OperatorScreenState extends State<OperatorScreen> {
               onChanged: _saving
                   ? null
                   : (next) => setState(() => _notifications = next),
+            ),
+            SwitchListTile(
+              title: const Text('Alert on every StatRep'),
+              subtitle: const Text(
+                'Also notify for routine StatReps. Without this, only red or priority StatReps alert.',
+              ),
+              value: _allReports,
+              onChanged: _saving || !_notifications
+                  ? null
+                  : (next) => setState(() => _allReports = next),
             ),
             SwitchListTile(
               title: const Text('CommStat backbone'),

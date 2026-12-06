@@ -14,7 +14,12 @@ class FieldAlerts {
   Future<bool> requestPermission() async =>
       await _channel.invokeMethod<bool>('requestPermission') ?? false;
 
-  Future<bool> show(int id, TrafficEntry entry, String operator) async {
+  Future<bool> show(
+    int id,
+    TrafficEntry entry,
+    String operator, {
+    bool allReports = false,
+  }) async {
     if (entry.direction != Direction.received) return false;
     if (DateTime.now().toUtc().difference(entry.time).abs() >
         const Duration(minutes: 5)) {
@@ -34,6 +39,10 @@ class FieldAlerts {
 
     final (channel, title) = switch (entry.kind) {
       _ when priority => ('priority', 'Priority StatRep from ${entry.sender}'),
+      TrafficKind.report when allReports => (
+        'statreps',
+        'StatRep from ${entry.sender}',
+      ),
       TrafficKind.bulletin => ('bulletins', 'Bulletin from ${entry.sender}'),
       _ when addressed => ('mentions', 'Callsign mention from ${entry.sender}'),
       _ => ('', ''),

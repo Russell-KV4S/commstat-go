@@ -125,6 +125,7 @@ class MainActivity : FlutterActivity() {
         if (!manager.areNotificationsEnabled()) return
         val channelName = when (category) {
             "priority" -> "Priority StatReps"
+            "statreps" -> "All StatReps"
             "bulletins" -> "Bulletins"
             "mentions" -> "Callsign mentions"
             else -> return
