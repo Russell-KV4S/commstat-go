@@ -27,7 +27,7 @@ class FieldLog {
     try {
       return await openDatabase(
         '${await getDatabasesPath()}/commstat_go.db',
-        version: 4,
+        version: 5,
         onCreate: (db, _) async {
           await db.execute('''
             CREATE TABLE traffic (
@@ -51,6 +51,7 @@ class FieldLog {
           await _createVersionTwo(db);
           await _createVersionThree(db);
           await _createVersionFour(db);
+          await _createVersionFive(db);
         },
         onUpgrade: (db, oldVersion, _) async {
           if (oldVersion < 2) {
@@ -59,6 +60,7 @@ class FieldLog {
           }
           if (oldVersion < 3) await _createVersionThree(db);
           if (oldVersion < 4) await _createVersionFour(db);
+          if (oldVersion < 5) await _createVersionFive(db);
         },
       );
     } catch (_) {
@@ -124,6 +126,49 @@ class FieldLog {
         caught_up INTEGER NOT NULL
       )
     ''');
+  }
+
+  /// Messages become their own kind, with a table remembering which are read.
+  /// Messages already stored count as read so the mailbox starts empty.
+  Future<void> _createVersionFive(DatabaseExecutor db) async {
+    await db.execute(
+      "UPDATE traffic SET kind = 'message' WHERE kind = 'directed' AND UPPER(body) LIKE 'MSG %'",
+    );
+    await db.execute(
+      'CREATE TABLE mail_read (traffic_id INTEGER PRIMARY KEY NOT NULL)',
+    );
+    await db.execute(
+      "INSERT INTO mail_read(traffic_id) SELECT id FROM traffic WHERE kind = 'message'",
+    );
+  }
+
+  /// Messages with their row ids, newest first.
+  Future<List<(int, TrafficEntry)>> mailbox({required int limit}) async {
+    final rows = await (await _database).query(
+      'traffic',
+      where: 'kind = ?',
+      whereArgs: [TrafficKind.message.name],
+      orderBy: 'time DESC, id DESC',
+      limit: limit,
+    );
+    return [
+      for (final row in rows) (row['id'] as int, TrafficEntry.fromRow(row)),
+    ];
+  }
+
+  Future<Set<int>> readMailIds() async => {
+    for (final row in await (await _database).query('mail_read'))
+      row['traffic_id'] as int,
+  };
+
+  Future<void> markMailRead(Iterable<int> ids) async {
+    final batch = (await _database).batch();
+    for (final id in ids) {
+      batch.insert('mail_read', {
+        'traffic_id': id,
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
+    }
+    await batch.commit(noResult: true);
   }
 
   Future<DirectedSource?> directedSource() async {

@@ -114,7 +114,9 @@ class BackboneClient {
     return BackboneBatch.parse(await _request(url));
   }
 
-  Future<int> publish(TrafficEntry report) async {
+  /// [direct] marks a message to one callsign, which the datafeed expects with
+  /// a `DM:` prefix.
+  Future<int> publish(TrafficEntry report, {bool direct = false}) async {
     final stamp = report.time
         .toUtc()
         .toIso8601String()
@@ -122,7 +124,10 @@ class BackboneClient {
         .replaceFirst('T', ' ');
     final reply = (await _request(
       _datafeed,
-      fields: {'cs': report.sender, 'data': '$stamp\t0\t0\t30\t${report.raw}'},
+      fields: {
+        'cs': report.sender,
+        'data': '${direct ? 'DM:' : ''}$stamp\t0\t0\t30\t${report.raw}',
+      },
     )).trim();
     final id = int.tryParse(reply);
     if (id == null || id <= 0) {

@@ -17,7 +17,9 @@ void main() {
   });
 
   test('parses an smb address and an IP host', () {
-    final location = SmbLocation.parse('smb://192.168.1.20/share/DIRECTED.TXT')!;
+    final location = SmbLocation.parse(
+      'smb://192.168.1.20/share/DIRECTED.TXT',
+    )!;
     expect(location.host, '192.168.1.20');
     expect(location.path, '/share/DIRECTED.TXT');
   });

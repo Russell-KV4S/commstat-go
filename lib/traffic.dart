@@ -8,7 +8,8 @@ enum TrafficKind {
   bulletin('Bulletin'),
   marquee('Marquee'),
   checkIn('Check-in'),
-  heartbeat('Heartbeat');
+  heartbeat('Heartbeat'),
+  message('Message');
 
   const TrafficKind(this.label);
   final String label;
@@ -112,6 +113,7 @@ class TrafficEntry {
   );
   static final _bulletin = RegExp(r'^(?:BULLETIN|BUL)(?:\b|:)');
   static final _marquee = RegExp(r'^MARQUEE(?:\b|:)');
+  static final _mail = RegExp(r'^MSG\s', caseSensitive: false);
 
   static TrafficEntry? fromPacket(
     Map<String, dynamic> packet,
@@ -191,6 +193,7 @@ class TrafficEntry {
                   !message.startsWith('HEARTBEAT SNR') =>
         TrafficKind.heartbeat,
       _ when _checkIn.hasMatch(message) => TrafficKind.checkIn,
+      _ when _mail.hasMatch(body.trim()) => TrafficKind.message,
       _ => TrafficKind.directed,
     };
 

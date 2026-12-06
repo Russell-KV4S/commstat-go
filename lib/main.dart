@@ -9,6 +9,7 @@ import 'directed_follower.dart';
 import 'directed_log_screen.dart';
 import 'field_log.dart';
 import 'js8_client.dart';
+import 'mailbox_screen.dart';
 import 'news_marquee.dart';
 import 'operator_screen.dart';
 import 'privacy_screen.dart';
@@ -85,6 +86,7 @@ class _FieldScreenState extends State<FieldScreen> {
   var _page = 0;
   var _limit = 50;
   bool _importing = false;
+  int _unreadMail = 0;
 
   TrafficKind? get _activeFilter => _page == 1 ? TrafficKind.report : _filter;
 
@@ -95,7 +97,10 @@ class _FieldScreenState extends State<FieldScreen> {
     _updates = _session.changes.listen((_) {
       _refreshTimer ??= Timer(const Duration(milliseconds: 220), () {
         _refreshTimer = null;
-        if (mounted) _refresh();
+        if (mounted) {
+          _refresh();
+          unawaited(_refreshMail());
+        }
       });
     });
     _lifecycle = AppLifecycleListener(
@@ -115,7 +120,7 @@ class _FieldScreenState extends State<FieldScreen> {
     final state = WidgetsBinding.instance.lifecycleState;
     _syncActive(state == null || state == AppLifecycleState.resumed);
     unawaited(_background.restore());
-    unawaited(_session.initialize());
+    unawaited(_session.initialize().then((_) => _refreshMail()));
     unawaited(_directed.initialize());
     unawaited(_headlines.initialize());
   }
@@ -124,6 +129,23 @@ class _FieldScreenState extends State<FieldScreen> {
   /// background operation keeps the app alive.
   void _syncActive(bool visible) =>
       _directed.setActive(visible || _background.enabled);
+
+  Future<void> _refreshMail() async {
+    try {
+      final count = await unreadMailCount(_session);
+      if (mounted && count != _unreadMail) setState(() => _unreadMail = count);
+    } catch (_) {
+      // The badge is a convenience; the mailbox shows the real state.
+    }
+  }
+
+  Future<void> _openMail() async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => MailboxScreen(session: _session)),
+    );
+    unawaited(_refreshMail());
+  }
 
   Future<List<TrafficEntry>> _read() =>
       _session.log.entries(kind: _activeFilter, limit: _limit + 1);
@@ -258,6 +280,15 @@ class _FieldScreenState extends State<FieldScreen> {
             style: TextStyle(fontWeight: FontWeight.bold),
           ),
           actions: [
+            IconButton(
+              tooltip: 'Messages',
+              onPressed: _session.initialized ? _openMail : null,
+              icon: Badge(
+                isLabelVisible: _unreadMail > 0,
+                label: Text('$_unreadMail'),
+                child: const Icon(Icons.mail_outline),
+              ),
+            ),
             IconButton(
               tooltip: 'Headline feed',
               onPressed: _openNews,

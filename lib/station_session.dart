@@ -187,7 +187,7 @@ class StationSession extends ChangeNotifier {
     }
   }
 
-  Future<int> publishToBackbone(TrafficEntry entry) {
+  Future<int> publishToBackbone(TrafficEntry entry, {bool direct = false}) {
     if (!operator.backbone ||
         effectiveCallsign != entry.sender ||
         !isOperatorCallsign(entry.sender)) {
@@ -195,7 +195,7 @@ class StationSession extends ChangeNotifier {
         'Enable the backbone and match the configured operator callsign.',
       );
     }
-    return _backbone.publish(entry);
+    return _backbone.publish(entry, direct: direct);
   }
 
   Future<({int added, int duplicates, int skipped})> importDirected(
