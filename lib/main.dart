@@ -17,6 +17,7 @@ import 'report_form.dart';
 import 'station_map.dart';
 import 'station_session.dart';
 import 'statrep.dart';
+import 'channel_badge.dart';
 import 'traffic.dart';
 
 void main() => runApp(const CommStatGo());
@@ -499,9 +500,6 @@ class _FieldScreenState extends State<FieldScreen> {
           final metadata = [
             entry.kind.label,
             if (entry.direction != Direction.received) entry.direction.label,
-            if (entry.direction == Direction.received &&
-                entry.source != TrafficSource.js8)
-              entry.source.label,
             if (report != null) report.format.label,
             if (report?.grid case final grid? when grid.isNotEmpty) grid,
             _utc(entry.time),
@@ -519,9 +517,17 @@ class _FieldScreenState extends State<FieldScreen> {
               subtitle: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    metadata,
-                    style: Theme.of(context).textTheme.labelMedium,
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      ChannelBadge(entry),
+                      Text(
+                        metadata,
+                        style: Theme.of(context).textTheme.labelMedium,
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 4),
                   Text(
@@ -567,6 +573,12 @@ class _TrafficDetail extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
         children: [
           Text(_route(entry), style: Theme.of(context).textTheme.headlineSmall),
+          const SizedBox(height: 6),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: ChannelBadge(entry),
+          ),
+          const SizedBox(height: 6),
           Text(
             [
               _utc(entry.time),

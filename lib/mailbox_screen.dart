@@ -7,6 +7,7 @@ import 'operator_options.dart';
 import 'mail_message.dart';
 import 'station_session.dart';
 import 'statrep.dart';
+import 'channel_badge.dart';
 import 'traffic.dart';
 
 String _stamp(DateTime time) =>
@@ -174,10 +175,17 @@ class _MailboxScreenState extends State<MailboxScreen> {
                           fontWeight: unread ? FontWeight.bold : null,
                         ),
                       ),
-                      subtitle: Text(
-                        message.text,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          ChannelBadge(entry),
+                          const SizedBox(height: 2),
+                          Text(
+                            message.text,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
                       ),
                       trailing: Text(
                         _stamp(entry.time),
@@ -231,6 +239,12 @@ class _MailDetailScreenState extends State<MailDetailScreen> {
             '${entry.sender} → ${entry.target}',
             style: Theme.of(context).textTheme.headlineSmall,
           ),
+          const SizedBox(height: 6),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: ChannelBadge(entry),
+          ),
+          const SizedBox(height: 6),
           Text(
             [
               _stamp(entry.time),
