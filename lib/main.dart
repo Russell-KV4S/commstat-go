@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'background_mode.dart';
 import 'directed_follower.dart';
 import 'directed_log_screen.dart';
 import 'field_log.dart';
@@ -66,6 +67,7 @@ class FieldScreen extends StatefulWidget {
 class _FieldScreenState extends State<FieldScreen> {
   final _session = StationSession();
   late final _directed = DirectedFollower(_session);
+  final _background = BackgroundMode();
   late final AppLifecycleListener _lifecycle;
   late final _headlines = NewsMarquee(_session.log);
   late final StreamSubscription<void> _updates;
@@ -89,15 +91,31 @@ class _FieldScreenState extends State<FieldScreen> {
       });
     });
     _lifecycle = AppLifecycleListener(
-      onStateChange: (state) =>
-          _directed.setActive(state == AppLifecycleState.resumed),
+      onStateChange: (state) {
+        _syncActive(state == AppLifecycleState.resumed);
+        if (state == AppLifecycleState.resumed) {
+          unawaited(_background.refresh());
+        }
+      },
+    );
+    _background.addListener(
+      () => _syncActive(
+        WidgetsBinding.instance.lifecycleState == null ||
+            WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
+      ),
     );
     final state = WidgetsBinding.instance.lifecycleState;
-    _directed.setActive(state == null || state == AppLifecycleState.resumed);
+    _syncActive(state == null || state == AppLifecycleState.resumed);
+    unawaited(_background.restore());
     unawaited(_session.initialize());
     unawaited(_directed.initialize());
     unawaited(_headlines.initialize());
   }
+
+  /// The log follower runs while the app is visible, or always when
+  /// background operation keeps the app alive.
+  void _syncActive(bool visible) =>
+      _directed.setActive(visible || _background.enabled);
 
   Future<List<TrafficEntry>> _read() =>
       _session.log.entries(kind: _activeFilter, limit: _limit + 1);
@@ -112,6 +130,7 @@ class _FieldScreenState extends State<FieldScreen> {
     _refreshTimer?.cancel();
     unawaited(_updates.cancel());
     _lifecycle.dispose();
+    _background.dispose();
     _directed.dispose();
     _headlines.dispose();
     _session.dispose();
@@ -186,7 +205,10 @@ class _FieldScreenState extends State<FieldScreen> {
       case _FieldAction.operator:
         Navigator.push<void>(
           context,
-          MaterialPageRoute(builder: (_) => OperatorScreen(session: _session)),
+          MaterialPageRoute(
+            builder: (_) =>
+                OperatorScreen(session: _session, background: _background),
+          ),
         );
       case _FieldAction.privacy:
         Navigator.push<void>(

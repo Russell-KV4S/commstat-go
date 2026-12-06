@@ -154,7 +154,8 @@ class DirectedFollower extends ChangeNotifier {
   }
 
   void _release(DirectedSource? previous, {bool keepShareLogin = false}) {
-    if (previous != null && previous.token.startsWith(SmbLocation.tokenPrefix)) {
+    if (previous != null &&
+        previous.token.startsWith(SmbLocation.tokenPrefix)) {
       if (!keepShareLogin) {
         unawaited(_credentials.clear().catchError((Object _) {}));
         unawaited(_smb?.close());

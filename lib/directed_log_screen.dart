@@ -139,8 +139,7 @@ class _ShareDialogState extends State<_ShareDialog> {
     );
     if (location == null) {
       setState(
-        () => _error =
-            r'Enter the server, share, and file, such as \\SERVER\JS8Call\DIRECTED.TXT.',
+        () => _error = r'Enter the server, share, and file, such as \\SERVER\JS8Call\DIRECTED.TXT.',
       );
       return;
     }

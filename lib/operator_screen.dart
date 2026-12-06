@@ -1,11 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'background_mode.dart';
 import 'operator_options.dart';
 import 'station_session.dart';
 
 class OperatorScreen extends StatefulWidget {
-  const OperatorScreen({super.key, required this.session});
+  const OperatorScreen({
+    super.key,
+    required this.session,
+    required this.background,
+  });
   final StationSession session;
+  final BackgroundMode background;
 
   @override
   State<OperatorScreen> createState() => _OperatorScreenState();
@@ -126,6 +132,49 @@ class _OperatorScreenState extends State<OperatorScreen> {
             FilledButton(
               onPressed: _saving || !dirty ? null : _save,
               child: const Text('Save settings'),
+            ),
+            ListenableBuilder(
+              listenable: widget.background,
+              builder: (context, _) {
+                final background = widget.background;
+                if (!background.available) return const SizedBox.shrink();
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Divider(height: 32),
+                    SwitchListTile(
+                      title: const Text('Keep running in the background'),
+                      subtitle: const Text(
+                        'Stays connected to JS8Call, follows your log, and sends alerts with the screen off. Shows a notification and uses more battery. Swiping the app away from recent apps still stops it. Applies immediately.',
+                      ),
+                      value: background.enabled,
+                      onChanged: background.set,
+                    ),
+                    if (background.enabled && !background.unrestricted)
+                      ListTile(
+                        leading: const Icon(Icons.battery_alert_outlined),
+                        title: const Text('Battery use is restricted'),
+                        subtitle: const Text(
+                          'Some phones still stop background apps. Allow unrestricted battery use for CommStat Go.',
+                        ),
+                        trailing: TextButton(
+                          onPressed: background.openBatterySettings,
+                          child: const Text('Open'),
+                        ),
+                      ),
+                    if (background.problem case final problem?)
+                      Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: Text(
+                          problem,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
             ),
             if (session.operator.backbone) ...[
               const SizedBox(height: 16),

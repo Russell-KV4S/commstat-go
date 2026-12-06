@@ -9,6 +9,8 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -23,6 +25,46 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.commstatgo/directed_log")
             .setMethodCallHandler(directedFile::handle)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.commstatgo/background")
+            .setMethodCallHandler { call, reply ->
+                when (call.method) {
+                    "state" -> reply.success(
+                        mapOf(
+                            "enabled" to BackgroundPreference.get(this),
+                            "unrestricted" to getSystemService(PowerManager::class.java)
+                                .isIgnoringBatteryOptimizations(packageName),
+                        )
+                    )
+                    "set" -> {
+                        val enabled = call.arguments as? Boolean
+                        if (enabled == null) {
+                            reply.error("invalid_request", "Expected true or false.", null)
+                        } else {
+                            try {
+                                val intent = Intent(this, KeepAliveService::class.java)
+                                if (enabled) {
+                                    startForegroundService(intent)
+                                } else {
+                                    stopService(intent)
+                                }
+                                BackgroundPreference.set(this, enabled)
+                                reply.success(null)
+                            } catch (error: Exception) {
+                                reply.error("service_unavailable", "Android did not allow background operation.", null)
+                            }
+                        }
+                    }
+                    "batterySettings" -> {
+                        try {
+                            startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                            reply.success(null)
+                        } catch (error: Exception) {
+                            reply.error("settings_unavailable", "Battery settings could not be opened.", null)
+                        }
+                    }
+                    else -> reply.notImplemented()
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.commstatgo/field_alerts")
             .setMethodCallHandler { call, reply ->
                 when (call.method) {

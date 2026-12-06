@@ -1,0 +1,66 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+/// Android foreground service that keeps the app running in the background.
+/// On other platforms the setting is unavailable and does nothing.
+class BackgroundMode extends ChangeNotifier {
+  static const _channel = MethodChannel('com.commstatgo/background');
+
+  bool enabled = false, unrestricted = false, available = true;
+  String? problem;
+
+  Future<void> refresh() async {
+    try {
+      final state = await _channel.invokeMapMethod<String, Object?>('state');
+      if (state == null) return;
+      final next = state['enabled'] == true;
+      final free = state['unrestricted'] == true;
+      if (next != enabled || free != unrestricted || !available) {
+        enabled = next;
+        unrestricted = free;
+        available = true;
+        notifyListeners();
+      }
+    } on MissingPluginException {
+      if (available) {
+        available = false;
+        notifyListeners();
+      }
+    } on PlatformException {
+      // Keep the last known state.
+    }
+  }
+
+  /// Starts the service again when the saved setting is on, such as after the
+  /// app is reopened.
+  Future<void> restore() async {
+    await refresh();
+    if (enabled) await set(true);
+  }
+
+  Future<void> set(bool value) async {
+    try {
+      if (value && !enabled) {
+        // Android hides the service notification without this permission.
+        await const MethodChannel(
+          'com.commstatgo/field_alerts',
+        ).invokeMethod<bool>('requestPermission').catchError((Object _) => false);
+      }
+      await _channel.invokeMethod<void>('set', value);
+      enabled = value;
+      problem = null;
+    } on PlatformException catch (error) {
+      problem = error.message ?? 'Background operation could not be changed.';
+    }
+    notifyListeners();
+  }
+
+  Future<void> openBatterySettings() async {
+    try {
+      await _channel.invokeMethod<void>('batterySettings');
+    } on PlatformException catch (error) {
+      problem = error.message;
+      notifyListeners();
+    }
+  }
+}
