@@ -32,14 +32,14 @@ String? validateTileUrl(String value) {
 
 /// Street-map settings kept on the device.
 class MapSettings extends ChangeNotifier {
-  bool streets = false;
+  bool streets = true;
   String tileUrl = publicTileUrl;
   String myGrid = '';
   bool loaded = false;
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
-    streets = prefs.getBool('map_streets') ?? false;
+    streets = prefs.getBool('map_streets') ?? true;
     tileUrl = prefs.getString('map_tile_url') ?? publicTileUrl;
     myGrid = prefs.getString('my_grid') ?? '';
     loaded = true;
