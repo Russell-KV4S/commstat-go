@@ -5,7 +5,7 @@ import 'station_session.dart';
 import 'statrep.dart';
 import 'traffic.dart';
 
-enum _ReportDelivery { local, radio, backbone }
+enum _ReportDelivery { local, radio, backbone, both }
 
 class ReportForm extends StatefulWidget {
   const ReportForm({super.key, required this.session});
@@ -64,6 +64,7 @@ class _ReportFormState extends State<ReportForm> {
     );
     final encoded = report.encodeBody();
     final internet = delivery == _ReportDelivery.backbone;
+    final both = delivery == _ReportDelivery.both;
     final body = internet ? encoded.replaceFirst('{&%}', '{&%3}') : encoded;
     final wire = '$sender: $target $body';
     final destination = internet ? 'CommStat' : 'JS8Call';
@@ -73,11 +74,12 @@ class _ReportFormState extends State<ReportForm> {
     });
     int? pendingId;
     var submitted = false;
+    String? onlineFailure;
     TrafficEntry entry(Direction direction) => TrafficEntry(
       time: now,
       kind: TrafficKind.report,
       direction: direction,
-      source: delivery == _ReportDelivery.radio
+      source: delivery == _ReportDelivery.radio || both
           ? TrafficSource.js8
           : internet
           ? TrafficSource.backbone
@@ -94,17 +96,25 @@ class _ReportFormState extends State<ReportForm> {
         final confirmed = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
-            title: Text(internet ? 'Publish to CommStat?' : 'Send via radio?'),
+            title: Text(
+              both
+                  ? 'Send by radio and online?'
+                  : internet
+                  ? 'Publish to CommStat?'
+                  : 'Send via radio?',
+            ),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (internet)
-                    const Padding(
-                      padding: EdgeInsets.only(bottom: 12),
+                  if (internet || both)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
                       child: Text(
-                        'Your callsign and report will be sent to commstat.app.',
+                        both
+                            ? 'The report goes out by radio first. If that succeeds, your callsign and report are also sent to commstat.app.'
+                            : 'Your callsign and report will be sent to commstat.app.',
                       ),
                     ),
                   SelectableText(wire),
@@ -118,7 +128,13 @@ class _ReportFormState extends State<ReportForm> {
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: Text(internet ? 'Publish' : 'Send'),
+                child: Text(
+                  internet
+                      ? 'Publish'
+                      : both
+                      ? 'Send both'
+                      : 'Send',
+                ),
               ),
             ],
           ),
@@ -136,6 +152,18 @@ class _ReportFormState extends State<ReportForm> {
           });
           submitted = true;
           await widget.session.markSubmitted(pendingId!);
+          if (both) {
+            // The radio send already succeeded; an online failure is reported
+            // without undoing it.
+            try {
+              final serverId = await widget.session.publishToBackbone(
+                entry(Direction.uncertain),
+              );
+              await widget.session.markPublished(pendingId!, serverId);
+            } catch (error) {
+              onlineFailure = error is StateError ? error.message.toString() : 'Check the connection and try publishing again from the log.';
+            }
+          }
         }
       } else {
         await widget.session.add(entry(Direction.saved));
@@ -144,6 +172,10 @@ class _ReportFormState extends State<ReportForm> {
         Navigator.pop(context, switch (delivery) {
           _ReportDelivery.radio => 'Submitted to JS8Call',
           _ReportDelivery.backbone => 'Published to CommStat',
+          _ReportDelivery.both =>
+            onlineFailure == null
+                ? 'Sent by radio and published to CommStat'
+                : 'Sent by radio. Online publishing failed: $onlineFailure',
           _ReportDelivery.local => 'StatRep saved to field log',
         });
       }
@@ -331,6 +363,18 @@ class _ReportFormState extends State<ReportForm> {
                   icon: const Icon(Icons.cell_tower),
                   label: const Text('Review and send'),
                 ),
+                if (widget.session.operator.backbone &&
+                    _format == ReportFormat.current)
+                  FilledButton.tonalIcon(
+                    onPressed:
+                        _busy ||
+                            !connected ||
+                            widget.session.effectiveCallsign.isEmpty
+                        ? null
+                        : () => _finish(_ReportDelivery.both),
+                    icon: const Icon(Icons.public),
+                    label: const Text('Review and send radio + online'),
+                  ),
                 OutlinedButton(
                   onPressed: _busy
                       ? null

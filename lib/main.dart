@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'app_theme.dart';
 import 'background_mode.dart';
 import 'directed_follower.dart';
 import 'directed_log_screen.dart';
@@ -20,45 +21,52 @@ import 'traffic.dart';
 
 void main() => runApp(const CommStatGo());
 
-class CommStatGo extends StatelessWidget {
+class CommStatGo extends StatefulWidget {
   const CommStatGo({super.key});
 
-  ThemeData _theme(Brightness brightness) {
-    final scheme = ColorScheme.fromSeed(
-      seedColor: const Color(0xff247264),
-      brightness: brightness,
-    );
-    return ThemeData(
-      colorScheme: scheme,
-      scaffoldBackgroundColor: scheme.surface,
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: scheme.surfaceContainerLow,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-      ),
-      cardTheme: CardThemeData(
-        color: scheme.surfaceContainerLow,
-        elevation: 0,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        margin: EdgeInsets.zero,
-      ),
-    );
+  @override
+  State<CommStatGo> createState() => _CommStatGoState();
+}
+
+class _CommStatGoState extends State<CommStatGo> {
+  final _themes = ThemeController();
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_themes.load());
   }
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'CommStat Go',
-    debugShowCheckedModeBanner: false,
-    theme: _theme(Brightness.light),
-    darkTheme: _theme(Brightness.dark),
-    home: const FieldScreen(),
+  void dispose() {
+    _themes.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _themes,
+    builder: (context, _) {
+      final choice = _themes.choice;
+      final follows = choice == AppThemeChoice.system;
+      final fixed = buildTheme(choice, Brightness.light);
+      return MaterialApp(
+        title: 'CommStat Go',
+        debugShowCheckedModeBanner: false,
+        theme: follows ? buildTheme(choice, Brightness.light) : fixed,
+        darkTheme: follows ? buildTheme(choice, Brightness.dark) : fixed,
+        themeMode: follows ? ThemeMode.system : ThemeMode.light,
+        home: FieldScreen(themes: _themes),
+      );
+    },
   );
 }
 
-enum _FieldAction { directedLog, operator, privacy }
+enum _FieldAction { directedLog, operator, appearance, privacy }
 
 class FieldScreen extends StatefulWidget {
-  const FieldScreen({super.key});
+  const FieldScreen({super.key, required this.themes});
+  final ThemeController themes;
 
   @override
   State<FieldScreen> createState() => _FieldScreenState();
@@ -210,6 +218,13 @@ class _FieldScreenState extends State<FieldScreen> {
                 OperatorScreen(session: _session, background: _background),
           ),
         );
+      case _FieldAction.appearance:
+        Navigator.push<void>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => AppearanceScreen(controller: widget.themes),
+          ),
+        );
       case _FieldAction.privacy:
         Navigator.push<void>(
           context,
@@ -265,6 +280,10 @@ class _FieldScreenState extends State<FieldScreen> {
                 const PopupMenuItem(
                   value: _FieldAction.operator,
                   child: Text('Notifications and backbone'),
+                ),
+                const PopupMenuItem(
+                  value: _FieldAction.appearance,
+                  child: Text('Appearance'),
                 ),
                 const PopupMenuItem(
                   value: _FieldAction.privacy,
@@ -538,13 +557,25 @@ class _TrafficDetail extends StatelessWidget {
             const SizedBox(height: 8),
             if (report.remarks.isNotEmpty) SelectableText(report.remarks),
             const SizedBox(height: 8),
-            for (final (i, field) in report.format.fields.indexed)
-              ListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                title: Text(field),
-                trailing: Text(_condition(report, i)),
-              ),
+            LayoutBuilder(
+              builder: (context, box) {
+                final width = (box.maxWidth - 12) / 2;
+                return Wrap(
+                  spacing: 12,
+                  runSpacing: 6,
+                  children: [
+                    for (final (i, field) in report.format.fields.indexed)
+                      SizedBox(
+                        width: width,
+                        child: _ConditionCell(
+                          label: field,
+                          value: _condition(report, i),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
             const Divider(),
           ],
           Text('Wire text', style: Theme.of(context).textTheme.titleSmall),
@@ -561,6 +592,44 @@ class _TrafficDetail extends StatelessWidget {
     final number = int.tryParse(code) ?? 0;
     if (number >= 1 && number <= options.length) return options[number - 1];
     return 'Code $code';
+  }
+}
+
+class _ConditionCell extends StatelessWidget {
+  const _ConditionCell({required this.label, required this.value});
+  final String label, value;
+
+  Color? _tone() => switch (value.toLowerCase()) {
+    'green' => const Color(0xff267650),
+    'yellow' => const Color(0xffc9970a),
+    'red' => const Color(0xffd0384b),
+    _ => null,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tone = _tone();
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+        borderRadius: BorderRadius.circular(8),
+        border: Border(
+          left: BorderSide(
+            color: tone ?? theme.colorScheme.outlineVariant,
+            width: 4,
+          ),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: theme.textTheme.labelSmall),
+          Text(value, style: theme.textTheme.bodyMedium),
+        ],
+      ),
+    );
   }
 }
 

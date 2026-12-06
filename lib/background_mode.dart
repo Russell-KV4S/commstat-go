@@ -42,9 +42,9 @@ class BackgroundMode extends ChangeNotifier {
     try {
       if (value && !enabled) {
         // Android hides the service notification without this permission.
-        await const MethodChannel(
-          'com.commstatgo/field_alerts',
-        ).invokeMethod<bool>('requestPermission').catchError((Object _) => false);
+        await const MethodChannel('com.commstatgo/field_alerts')
+            .invokeMethod<bool>('requestPermission')
+            .catchError((Object _) => false);
       }
       await _channel.invokeMethod<void>('set', value);
       enabled = value;
