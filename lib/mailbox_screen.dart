@@ -8,12 +8,13 @@ import 'mail_message.dart';
 import 'station_session.dart';
 import 'statrep.dart';
 import 'channel_badge.dart';
+import 'saved_groups.dart';
 import 'traffic.dart';
 
 String _stamp(DateTime time) =>
     '${time.toUtc().toIso8601String().substring(5, 16).replaceFirst('T', ' ')} UTC';
 
-/// Counts messages addressed to the operator or a group that are not yet opened.
+/// Counts messages addressed to the operator that are not yet opened.
 Future<int> unreadMailCount(StationSession session) async {
   final me = session.effectiveCallsign;
   final read = await session.log.readMailIds();
@@ -22,7 +23,7 @@ Future<int> unreadMailCount(StationSession session) async {
     final message = MailMessage.from(id, entry);
     if (message == null || read.contains(id)) continue;
     final folder = message.folder(me);
-    if (folder == MailFolder.inbox || folder == MailFolder.groups) count++;
+    if (folder == MailFolder.inbox) count++;
   }
   return count;
 }
@@ -111,7 +112,6 @@ class _MailboxScreenState extends State<MailboxScreen> {
               showSelectedIcon: false,
               segments: const [
                 ButtonSegment(value: MailFolder.inbox, label: Text('Inbox')),
-                ButtonSegment(value: MailFolder.groups, label: Text('Groups')),
                 ButtonSegment(value: MailFolder.sent, label: Text('Sent')),
               ],
               selected: {_folder},
@@ -311,6 +311,18 @@ class _MailComposeScreenState extends State<MailComposeScreen> {
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    if (widget.target.isEmpty) {
+      LastUsed.get('mail_target').then((last) {
+        if (mounted && _target.text.isEmpty) {
+          setState(() => _target.text = last);
+        }
+      });
+    }
+  }
+
+  @override
   void dispose() {
     _target.dispose();
     _text.dispose();
@@ -322,6 +334,7 @@ class _MailComposeScreenState extends State<MailComposeScreen> {
     final session = widget.session;
     final sender = session.effectiveCallsign;
     final target = _target.text.trim().toUpperCase();
+    unawaited(LastUsed.set('mail_target', target));
     final direct = !target.startsWith('@');
     final internetOnly = delivery == _MailDelivery.internet;
     final radio = !internetOnly;
@@ -456,15 +469,11 @@ class _MailComposeScreenState extends State<MailComposeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                TextFormField(
+                DestinationField(
                   controller: _target,
+                  label: 'To',
+                  hint: 'N0CALL or @GROUP',
                   enabled: !_busy,
-                  autocorrect: false,
-                  textCapitalization: TextCapitalization.characters,
-                  decoration: const InputDecoration(
-                    labelText: 'To',
-                    hintText: 'N0CALL or @GROUP',
-                  ),
                   onChanged: (_) => setState(() {}),
                   validator: (value) => validateMailTarget(value ?? ''),
                 ),

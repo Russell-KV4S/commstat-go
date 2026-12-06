@@ -521,12 +521,24 @@ class FieldLog {
 
   Future<List<TrafficEntry>> entries({
     TrafficKind? kind,
+    bool groupsOnly = false,
+    String? group,
     required int limit,
   }) async {
     final rows = await (await _database).query(
       'traffic',
-      where: kind == null ? null : 'kind = ?',
-      whereArgs: kind == null ? null : [kind.name],
+      where: group != null
+          ? "kind = 'message' AND target = ?"
+          : groupsOnly
+          ? "kind = 'message' AND target LIKE '@%'"
+          : kind == null
+          ? null
+          : 'kind = ?',
+      whereArgs: group != null
+          ? [group]
+          : groupsOnly || kind == null
+          ? null
+          : [kind.name],
       orderBy: 'time DESC, id DESC',
       limit: limit,
     );

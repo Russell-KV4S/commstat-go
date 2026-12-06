@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'brevity.dart';
 import 'brevity_screen.dart';
 import 'js8_client.dart';
+import 'saved_groups.dart';
 import 'station_session.dart';
 import 'statrep.dart';
 import 'traffic.dart';
@@ -32,6 +35,25 @@ class _ReportFormState extends State<ReportForm> {
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    _restore();
+  }
+
+  /// Destination, grid and scope start as they were last time.
+  Future<void> _restore() async {
+    final target = await LastUsed.get('report_target');
+    final grid = await LastUsed.get('report_grid');
+    final scope = await LastUsed.get('report_scope');
+    if (!mounted) return;
+    setState(() {
+      if (_target.text.isEmpty) _target.text = target;
+      if (_grid.text.isEmpty) _grid.text = grid;
+      if (reportScopes.containsKey(scope)) _scope = scope;
+    });
+  }
+
+  @override
   void dispose() {
     _sender.dispose();
     _target.dispose();
@@ -54,6 +76,11 @@ class _ReportFormState extends State<ReportForm> {
     final now = DateTime.now().toUtc();
     final sender = _sender.text.trim().toUpperCase();
     final target = _target.text.trim().toUpperCase();
+    unawaited(LastUsed.set('report_target', target));
+    if (_format == ReportFormat.current) {
+      unawaited(LastUsed.set('report_grid', _grid.text.trim().toUpperCase()));
+      unawaited(LastUsed.set('report_scope', _scope));
+    }
     final report = StatRep(
       format: _format,
       grid: _format == ReportFormat.current
@@ -293,12 +320,13 @@ class _ReportFormState extends State<ReportForm> {
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: _textField(
-                        _target,
-                        'Destination',
-                        targetPattern,
-                        'Callsign or @group',
+                      child: DestinationField(
+                        controller: _target,
+                        label: 'Destination',
                         hint: 'Callsign or @group',
+                        enabled: !_busy,
+                        validator: (value) =>
+                            validateTarget(value, 'Callsign or @group'),
                       ),
                     ),
                   ],

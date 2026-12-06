@@ -18,6 +18,7 @@ import 'station_map.dart';
 import 'station_session.dart';
 import 'statrep.dart';
 import 'channel_badge.dart';
+import 'saved_groups.dart';
 import 'traffic.dart';
 
 void main() => runApp(const CommStatGo());
@@ -63,7 +64,7 @@ class _CommStatGoState extends State<CommStatGo> {
   );
 }
 
-enum _FieldAction { directedLog, operator, appearance, privacy }
+enum _FieldAction { directedLog, operator, groups, appearance, privacy }
 
 class FieldScreen extends StatefulWidget {
   const FieldScreen({super.key, required this.themes});
@@ -83,6 +84,9 @@ class _FieldScreenState extends State<FieldScreen> {
   Timer? _refreshTimer;
   late Future<List<TrafficEntry>> _entries;
   TrafficKind? _filter;
+  var _groupsOnly = false;
+  String? _group;
+  var _savedGroups = const <String>[];
   var _page = 0;
   var _limit = 50;
   bool _importing = false;
@@ -94,6 +98,7 @@ class _FieldScreenState extends State<FieldScreen> {
   void initState() {
     super.initState();
     _entries = _read();
+    unawaited(_loadGroups());
     _updates = _session.changes.listen((_) {
       _refreshTimer ??= Timer(const Duration(milliseconds: 220), () {
         _refreshTimer = null;
@@ -147,8 +152,57 @@ class _FieldScreenState extends State<FieldScreen> {
     unawaited(_refreshMail());
   }
 
+  Future<void> _loadGroups() async {
+    final groups = await SavedGroups.load();
+    if (!mounted) return;
+    setState(() {
+      _savedGroups = groups;
+      if (_group != null && !groups.contains(_group)) _group = null;
+    });
+  }
+
+  /// A chip that opens a menu of "All groups" and each saved group.
+  Widget _groupFilter() => PopupMenuButton<String>(
+    tooltip: 'Group messages',
+    onOpened: _loadGroups,
+    onSelected: (value) {
+      if (value == '\u0000off') {
+        _groupsOnly = false;
+        _group = null;
+      } else if (value == '\u0000manage') {
+        _fieldAction(_FieldAction.groups);
+        return;
+      } else {
+        _groupsOnly = true;
+        _group = value == '\u0000all' ? null : value;
+      }
+      _refresh(reset: true);
+    },
+    itemBuilder: (_) => [
+      const PopupMenuItem(value: '\u0000all', child: Text('All groups')),
+      for (final group in _savedGroups)
+        PopupMenuItem(value: group, child: Text(group)),
+      const PopupMenuDivider(),
+      if (_groupsOnly)
+        const PopupMenuItem(value: '\u0000off', child: Text('Show all traffic')),
+      const PopupMenuItem(value: '\u0000manage', child: Text('Manage groups…')),
+    ],
+    child: Chip(
+      label: Text(_groupsOnly ? (_group ?? 'All groups') : 'Groups'),
+      avatar: _groupsOnly ? const Icon(Icons.check, size: 16) : null,
+      deleteIcon: const Icon(Icons.arrow_drop_down),
+      onDeleted: null,
+      side: _groupsOnly ? BorderSide.none : null,
+    ),
+  );
+
   Future<List<TrafficEntry>> _read() =>
-      _session.log.entries(kind: _activeFilter, limit: _limit + 1);
+      _session.log.entries(
+        kind: _activeFilter,
+        groupsOnly: _page == 0 && _groupsOnly,
+        group: _page == 0 && _groupsOnly ? _group : null,
+        limit: _limit + 1,
+      );
 
   void _refresh({bool reset = false}) => setState(() {
     if (reset) _limit = 50;
@@ -240,6 +294,11 @@ class _FieldScreenState extends State<FieldScreen> {
                 OperatorScreen(session: _session, background: _background),
           ),
         );
+      case _FieldAction.groups:
+        Navigator.push<void>(
+          context,
+          MaterialPageRoute(builder: (_) => const GroupsScreen()),
+        ).then((_) => _loadGroups());
       case _FieldAction.appearance:
         Navigator.push<void>(
           context,
@@ -313,6 +372,10 @@ class _FieldScreenState extends State<FieldScreen> {
                   child: Text('Notifications and backbone'),
                 ),
                 const PopupMenuItem(
+                  value: _FieldAction.groups,
+                  child: Text('My groups'),
+                ),
+                const PopupMenuItem(
                   value: _FieldAction.appearance,
                   child: Text('Appearance'),
                 ),
@@ -380,13 +443,18 @@ class _FieldScreenState extends State<FieldScreen> {
                               padding: const EdgeInsets.only(right: 8),
                               child: FilterChip(
                                 label: Text(kind?.label ?? 'All traffic'),
-                                selected: _filter == kind,
+                                selected: !_groupsOnly && _filter == kind,
                                 onSelected: (_) {
                                   _filter = kind;
+                                  _groupsOnly = false;
                                   _refresh(reset: true);
                                 },
                               ),
                             ),
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: _groupFilter(),
+                          ),
                         ],
                       ),
                     ),
@@ -435,7 +503,7 @@ class _FieldScreenState extends State<FieldScreen> {
   );
 
   Widget _logView() => FutureBuilder(
-    key: ValueKey(_activeFilter),
+    key: ValueKey((_activeFilter, _groupsOnly, _group)),
     future: _entries,
     builder: (context, snapshot) {
       if (snapshot.hasError) {
