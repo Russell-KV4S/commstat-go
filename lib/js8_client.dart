@@ -14,9 +14,6 @@ enum LinkState {
   final String label;
 }
 
-/// JS8Call speed modes and the values MODE.SET_SPEED takes for them.
-const js8Speeds = {4: 'Slow', 0: 'Normal', 1: 'Fast', 2: 'Turbo', 8: 'Ultra'};
-
 class Js8Client {
   Js8Client({
     this.firstRetry = const Duration(seconds: 2),
@@ -202,44 +199,6 @@ class Js8Client {
       'STATION.CALLSIGN',
     );
     return callsign.trim().toUpperCase();
-  }
-
-  Future<int> _readSpeed(Socket socket) async {
-    final reply = await _query(socket, 'MODE.GET_SPEED', 'MODE.SPEED');
-    final speed = (reply['params'] as Map)['SPEED'];
-    if (speed is! int) throw StateError('JS8Call did not report its speed.');
-    return speed;
-  }
-
-  Future<int> speed() {
-    final socket = _socket;
-    if (socket == null) throw StateError('Connect to JS8Call first.');
-    return _readSpeed(socket);
-  }
-
-  /// Changes the station's speed and returns the speed JS8Call then reports.
-  Future<int> setSpeed(int speed) async {
-    if (!js8Speeds.containsKey(speed)) {
-      throw ArgumentError.value(speed, 'speed');
-    }
-    final socket = _socket;
-    if (socket == null) throw StateError('Connect to JS8Call first.');
-    if (_transmitting) {
-      throw StateError('Wait for the current station request to finish.');
-    }
-    _transmitting = true;
-    try {
-      final transmitText = await _queryText(socket, 'TX.GET_TEXT', 'TX.TEXT');
-      if (transmitText.trim().isNotEmpty) {
-        throw StateError(
-          'Clear the transmit text in JS8Call before changing speed.',
-        );
-      }
-      await _write(socket, 'MODE.SET_SPEED', _nextId(), '', {'SPEED': speed});
-      return await _readSpeed(socket);
-    } finally {
-      _transmitting = false;
-    }
   }
 
   Future<void> submitReport(

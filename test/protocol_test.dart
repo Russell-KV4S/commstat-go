@@ -110,56 +110,6 @@ void main() {
     },
   );
 
-  test('speed changes are guarded and confirmed by JS8Call', () async {
-    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
-    addTearDown(server.close);
-    final client = Js8Client();
-    addTearDown(client.close);
-    var speed = 0;
-    var transmitText = 'QUEUED';
-    var accepts = true;
-    var changes = 0;
-    server.listen((socket) {
-      addTearDown(socket.destroy);
-      socket
-          .cast<List<int>>()
-          .transform(utf8.decoder)
-          .transform(const LineSplitter())
-          .listen((line) {
-            final request = jsonDecode(line) as Map<String, dynamic>;
-            final params = request['params'] as Map<String, dynamic>;
-            if (request['type'] == 'MODE.SET_SPEED') {
-              changes++;
-              if (accepts) speed = params['SPEED'] as int;
-              return;
-            }
-            final isSpeed = request['type'] == 'MODE.GET_SPEED';
-            socket.writeln(
-              jsonEncode({
-                'type': isSpeed ? 'MODE.SPEED' : 'TX.TEXT',
-                'value': isSpeed ? '' : transmitText,
-                'params': {'_ID': params['_ID'], if (isSpeed) 'SPEED': speed},
-              }),
-            );
-          });
-    });
-
-    final online = client.states.firstWhere(
-      (state) => state == LinkState.online,
-    );
-    client.connect(RigAddress('127.0.0.1', server.port));
-    await online;
-    expect(await client.speed(), 0);
-    await expectLater(client.setSpeed(1), throwsStateError);
-    expect(changes, 0);
-    transmitText = '';
-    expect(await client.setSpeed(4), 4);
-    accepts = false;
-    expect(await client.setSpeed(8), 4);
-    await expectLater(client.setSpeed(3), throwsArgumentError);
-    expect(changes, 2);
-  });
-
   test(
     'TX checks station state, journals before writing, and sends only once',
     () async {

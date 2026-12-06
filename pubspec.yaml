@@ -2,7 +2,7 @@
 name: commstat_go
 description: A mobile field companion for JS8Call and CommStat.
 publish_to: 'none'
-version: 0.7.4+17
+version: 0.7.5+18
 
 environment:
   sdk: ^3.14.0

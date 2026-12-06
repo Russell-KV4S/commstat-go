@@ -14,7 +14,6 @@ import 'news_marquee.dart';
 import 'operator_screen.dart';
 import 'privacy_screen.dart';
 import 'report_form.dart';
-import 'speed_control.dart';
 import 'station_map.dart';
 import 'station_session.dart';
 import 'statrep.dart';
@@ -756,10 +755,6 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
                       : null;
                 },
               ),
-              if (widget.session.client.state == LinkState.online) ...[
-                const SizedBox(height: 16),
-                SpeedControl(client: widget.session.client),
-              ],
               if ((_error ?? widget.session.client.error)
                   case final error?) ...[
                 const SizedBox(height: 12),

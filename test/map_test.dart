@@ -46,6 +46,9 @@ void main() {
     expect(validateTileUrl('http://x.test/{z}/{x}/{y}.png'), isNotNull);
     expect(validateTileUrl('https://x.test/{z}/{x}.png'), isNotNull);
     expect(isPublicTileUrl(publicTileUrl), isTrue);
-    expect(isPublicTileUrl('https://tiles.example.org/{z}/{x}/{y}.png'), isFalse);
+    expect(
+      isPublicTileUrl('https://tiles.example.org/{z}/{x}/{y}.png'),
+      isFalse,
+    );
   });
 }
