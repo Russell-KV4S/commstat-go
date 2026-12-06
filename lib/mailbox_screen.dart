@@ -433,7 +433,6 @@ class _MailComposeScreenState extends State<MailComposeScreen> {
       final connected = session.client.state == LinkState.online;
       final haveCallsign = isOperatorCallsign(session.effectiveCallsign);
       final online = session.operator.backbone && haveCallsign;
-      final group = _target.text.trim().startsWith('@');
       return Scaffold(
         appBar: AppBar(title: const Text('New message')),
         body: Form(
@@ -490,7 +489,7 @@ class _MailComposeScreenState extends State<MailComposeScreen> {
                   icon: const Icon(Icons.cell_tower),
                   label: const Text('Review and send by radio'),
                 ),
-                if (online && group)
+                if (online)
                   FilledButton.tonalIcon(
                     onPressed: _busy || !connected
                         ? null
