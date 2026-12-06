@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'directed_source.dart';
+import 'smb_log.dart';
 import 'station_session.dart';
 
 class DirectedFollower extends ChangeNotifier {
@@ -21,6 +22,8 @@ class DirectedFollower extends ChangeNotifier {
   bool _active = true, _reading = false, _closed = false;
   int _revision = 0;
   Timer? _timer;
+  SmbLogReader? _smb;
+  final _credentials = SmbCredentials();
 
   Future<void> initialize() async {
     try {
@@ -83,6 +86,49 @@ class DirectedFollower extends ChangeNotifier {
     }
   }
 
+  /// Follows a DIRECTED.TXT on a network share. The first read proves the
+  /// address, login, and path before anything is saved.
+  Future<bool> linkShare(SmbLocation location) async {
+    if (busy || _closed) return false;
+    busy = true;
+    problem = null;
+    notifyListeners();
+    final reader = SmbLogReader(location);
+    try {
+      await reader.read(0, 1);
+      if (_closed) return false;
+      final previous = source;
+      final next = previous?.token == location.token
+          ? previous!
+          : DirectedSource.selected(location.token, location.fileName);
+      await _credentials.save(location);
+      if (!identical(previous, next)) {
+        _revision++;
+        await session.log.setDirectedSource(next);
+        source = next;
+        lastCheck = null;
+        _release(previous, keepShareLogin: true);
+      }
+      await _smb?.close();
+      _smb = reader;
+      return true;
+    } on SmbLogException catch (error) {
+      await reader.close();
+      problem = error.message;
+      return false;
+    } catch (_) {
+      await reader.close();
+      problem = 'Could not link the network share.';
+      return false;
+    } finally {
+      if (!_closed) {
+        busy = false;
+        notifyListeners();
+        _start();
+      }
+    }
+  }
+
   Future<void> stop() async {
     final previous = source;
     if (previous == null || busy || _closed) return;
@@ -107,7 +153,15 @@ class DirectedFollower extends ChangeNotifier {
     }
   }
 
-  void _release(DirectedSource? previous) {
+  void _release(DirectedSource? previous, {bool keepShareLogin = false}) {
+    if (previous != null && previous.token.startsWith(SmbLocation.tokenPrefix)) {
+      if (!keepShareLogin) {
+        unawaited(_credentials.clear().catchError((Object _) {}));
+        unawaited(_smb?.close());
+        _smb = null;
+      }
+      return;
+    }
     if (previous != null) {
       unawaited(
         _native
@@ -194,6 +248,8 @@ class DirectedFollower extends ChangeNotifier {
       if (_current(revision)) {
         final message = error is FormatException
             ? error.message
+            : error is SmbLogException
+            ? error.message
             : 'The linked log is unavailable. The app will retry automatically.';
         if (problem != message) {
           problem = message;
@@ -206,6 +262,21 @@ class DirectedFollower extends ChangeNotifier {
   }
 
   Future<Uint8List> _read(String token, int offset) async {
+    if (token.startsWith(SmbLocation.tokenPrefix)) {
+      var reader = _smb;
+      if (reader == null) {
+        final location = await _credentials.load(token);
+        if (location == null) {
+          throw const FormatException(
+            'The network share login is missing. Link the share again.',
+          );
+        }
+        reader = _smb = SmbLogReader(location);
+      }
+      return reader
+          .read(offset, _chunkSize)
+          .timeout(const Duration(seconds: 20));
+    }
     final data = await _native
         .invokeMethod<Uint8List>('read', {
           'token': token,
@@ -221,6 +292,7 @@ class DirectedFollower extends ChangeNotifier {
   void dispose() {
     _closed = true;
     _timer?.cancel();
+    unawaited(_smb?.close());
     super.dispose();
   }
 }
