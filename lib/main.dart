@@ -783,8 +783,12 @@ class _TrafficDetail extends StatelessWidget {
                 );
               },
             ),
-            BrevityDecodedView(text: report.remarks),
             const Divider(),
+            Text('Wire text', style: Theme.of(context).textTheme.titleSmall),
+            const SizedBox(height: 6),
+            SelectableText(entry.raw),
+            BrevityDecodedView(text: report.remarks),
+            const SizedBox(height: 16),
           ],
           if (MailMessage.from(0, entry) case final message?) ...[
             SelectableText(
@@ -806,9 +810,11 @@ class _TrafficDetail extends StatelessWidget {
             ),
             const SizedBox(height: 16),
           ],
-          Text('Wire text', style: Theme.of(context).textTheme.titleSmall),
-          const SizedBox(height: 6),
-          SelectableText(entry.raw),
+          if (report == null) ...[
+            Text('Wire text', style: Theme.of(context).textTheme.titleSmall),
+            const SizedBox(height: 6),
+            SelectableText(entry.raw),
+          ],
         ],
       ),
     );
