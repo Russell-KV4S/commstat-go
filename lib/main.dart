@@ -12,6 +12,7 @@ import 'field_log.dart';
 import 'js8_client.dart';
 import 'mail_message.dart';
 import 'mailbox_screen.dart';
+import 'about_screen.dart';
 import 'news_marquee.dart';
 import 'operator_options.dart';
 import 'operator_screen.dart';
@@ -78,6 +79,7 @@ enum _FieldAction {
   groups,
   appearance,
   privacy,
+  about,
   exit,
 }
 
@@ -403,6 +405,11 @@ class _FieldScreenState extends State<FieldScreen> {
           context,
           MaterialPageRoute(builder: (_) => const PrivacyScreen()),
         );
+      case _FieldAction.about:
+        Navigator.push<void>(
+          context,
+          MaterialPageRoute(builder: (_) => const AboutScreen()),
+        );
     }
   }
 
@@ -493,6 +500,10 @@ class _FieldScreenState extends State<FieldScreen> {
                 const PopupMenuItem(
                   value: _FieldAction.privacy,
                   child: Text('Privacy and data'),
+                ),
+                const PopupMenuItem(
+                  value: _FieldAction.about,
+                  child: Text('About'),
                 ),
                 const PopupMenuDivider(),
                 const PopupMenuItem(
