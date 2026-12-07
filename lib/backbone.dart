@@ -148,7 +148,7 @@ class BackboneClient {
             : client.postUrl(url));
         request.followRedirects = false;
         request.headers.set(HttpHeaders.acceptHeader, 'text/plain');
-        request.headers.set(HttpHeaders.userAgentHeader, 'CommStat Go/0.9.1');
+        request.headers.set(HttpHeaders.userAgentHeader, 'CommStat Go/0.9.2');
         if (fields != null) {
           final payload = utf8.encode(
             fields.entries

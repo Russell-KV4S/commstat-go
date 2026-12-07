@@ -139,20 +139,57 @@ class _NewsBannerState extends State<NewsBanner> {
           ? 'Loading headlines…'
           : widget.news.error ?? 'No headlines in the feed';
       final colors = Theme.of(context).colorScheme;
+      final style = Theme.of(context).textTheme;
       return Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
         child: Material(
-          color: colors.secondaryContainer,
-          borderRadius: BorderRadius.circular(12),
-          child: ListTile(
-            dense: true,
-            leading: const Icon(Icons.newspaper_outlined),
-            title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
-            subtitle: widget.news.error != null && headlines.isNotEmpty
-                ? const Text('Cached headline')
-                : null,
-            trailing: const Icon(Icons.chevron_right),
+          color: colors.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(10),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
             onTap: widget.onTap,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 40),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.newspaper_outlined,
+                      size: 18,
+                      color: colors.primary,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: style.bodyMedium,
+                          ),
+                          if (widget.news.error != null && headlines.isNotEmpty)
+                            Text(
+                              'Cached headline',
+                              style: style.labelSmall?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    Icon(
+                      Icons.chevron_right,
+                      size: 18,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
         ),
       );
