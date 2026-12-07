@@ -524,10 +524,18 @@ class FieldLog {
     bool groupsOnly = false,
     String? group,
     String query = '',
+    bool hideSnr = false,
     required int limit,
   }) async {
     final where = <String>[];
     final args = <Object?>[];
+    if (hideSnr) {
+      // Signal reports such as "SNR -12" or "HEARTBEAT SNR +03".
+      where.add(
+        "NOT (UPPER(TRIM(body)) GLOB 'SNR [-+0-9]*' OR "
+        "UPPER(TRIM(body)) GLOB 'HEARTBEAT SNR [-+0-9]*')",
+      );
+    }
     if (group != null) {
       where.add("kind = 'message' AND target = ?");
       args.add(group);

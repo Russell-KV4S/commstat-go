@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'app_theme.dart';
 import 'js8_client.dart';
 import 'operator_options.dart';
 import 'mail_message.dart';
@@ -263,7 +264,8 @@ class _MailDetailScreenState extends State<MailDetailScreen> {
               _stamp(entry.time),
               entry.direction.label,
               entry.source.label,
-              if (entry.snr != null) '${entry.snr} dB',
+              if (entry.snr != null && !DisplayPrefs.hideSnr.value)
+                '${entry.snr} dB',
               if (message.messageId.isNotEmpty) 'ID ${message.messageId}',
             ].join(' · '),
           ),

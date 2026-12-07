@@ -79,4 +79,13 @@ void main() {
       expect(controller.overridesFor(AppThemeChoice.nord), isEmpty);
     },
   );
+
+  test('Hide SNR is remembered', () async {
+    SharedPreferences.setMockInitialValues({});
+    await DisplayPrefs.setHideSnr(true);
+    DisplayPrefs.hideSnr.value = false;
+    await DisplayPrefs.load();
+    expect(DisplayPrefs.hideSnr.value, isTrue);
+    await DisplayPrefs.setHideSnr(false);
+  });
 }

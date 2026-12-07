@@ -42,6 +42,7 @@ class _CommStatGoState extends State<CommStatGo> {
   void initState() {
     super.initState();
     unawaited(_themes.load());
+    unawaited(DisplayPrefs.load());
   }
 
   @override
@@ -118,6 +119,7 @@ class _FieldScreenState extends State<FieldScreen> {
   void initState() {
     super.initState();
     _entries = _read();
+    DisplayPrefs.hideSnr.addListener(_snrChanged);
     unawaited(_loadGroups());
     _updates = _session.changes.listen((_) {
       _refreshTimer ??= Timer(const Duration(milliseconds: 220), () {
@@ -261,6 +263,7 @@ class _FieldScreenState extends State<FieldScreen> {
     groupsOnly: _page == 0 && _groupsOnly,
     group: _page == 0 && _groupsOnly ? _group : null,
     query: _page >= 2 ? '' : _query,
+    hideSnr: DisplayPrefs.hideSnr.value,
     limit: _limit + 1,
   );
 
@@ -269,8 +272,13 @@ class _FieldScreenState extends State<FieldScreen> {
     _entries = _read();
   });
 
+  void _snrChanged() {
+    if (mounted) _refresh(reset: true);
+  }
+
   @override
   void dispose() {
+    DisplayPrefs.hideSnr.removeListener(_snrChanged);
     _refreshTimer?.cancel();
     unawaited(_updates.cancel());
     _searchField.dispose();
@@ -830,7 +838,8 @@ class _TrafficDetail extends StatelessWidget {
               _utc(entry.time),
               entry.direction.label,
               entry.source.label,
-              if (entry.snr != null) '${entry.snr} dB',
+              if (entry.snr != null && !DisplayPrefs.hideSnr.value)
+                '${entry.snr} dB',
             ].join(' · '),
           ),
           const SizedBox(height: 16),

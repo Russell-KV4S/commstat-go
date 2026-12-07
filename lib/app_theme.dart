@@ -253,6 +253,34 @@ ThemeData buildTheme(
   );
 }
 
+/// Display choices that are not colors.
+class DisplayPrefs {
+  DisplayPrefs._();
+  static const _hideSnrKey = 'hide_snr';
+
+  /// Hides signal reports: the dB figure on items and the "SNR -12" replies
+  /// in the traffic list.
+  static final hideSnr = ValueNotifier<bool>(false);
+
+  static Future<void> load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      hideSnr.value = prefs.getBool(_hideSnrKey) ?? false;
+    } catch (_) {
+      // Signal reports stay visible.
+    }
+  }
+
+  static Future<void> setHideSnr(bool value) async {
+    hideSnr.value = value;
+    try {
+      await (await SharedPreferences.getInstance()).setBool(_hideSnrKey, value);
+    } catch (_) {
+      // The choice still applies for this session.
+    }
+  }
+}
+
 /// The saved appearance. Follows the system until the operator picks another.
 class ThemeController extends ChangeNotifier {
   static const _key = 'theme';
@@ -370,6 +398,19 @@ class AppearanceScreen extends StatelessWidget {
         },
         child: ListView(
           children: [
+            ValueListenableBuilder<bool>(
+              valueListenable: DisplayPrefs.hideSnr,
+              builder: (context, hide, _) => SwitchListTile(
+                title: const Text('Hide SNR'),
+                subtitle: const Text(
+                  'Hide signal reports: the dB figure on items and '
+                  'SNR-only replies in the traffic list',
+                ),
+                value: hide,
+                onChanged: DisplayPrefs.setHideSnr,
+              ),
+            ),
+            const Divider(),
             for (final choice in AppThemeChoice.values)
               RadioListTile<AppThemeChoice>(
                 value: choice,
