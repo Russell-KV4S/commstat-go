@@ -30,8 +30,21 @@ Future<int> unreadMailCount(StationSession session) async {
 }
 
 class MailboxScreen extends StatefulWidget {
-  const MailboxScreen({super.key, required this.session});
+  const MailboxScreen({
+    super.key,
+    required this.session,
+    this.embedded = false,
+    this.onRead,
+  });
   final StationSession session;
+
+  /// True when shown as a tab of the main screen: just the folders and list,
+  /// with no app bar or button of its own.
+  final bool embedded;
+
+  /// Called after a message detail is closed, so the caller can refresh its
+  /// unread count.
+  final VoidCallback? onRead;
 
   @override
   State<MailboxScreen> createState() => _MailboxScreenState();
@@ -73,6 +86,7 @@ class _MailboxScreenState extends State<MailboxScreen> {
             MailDetailScreen(session: widget.session, message: message),
       ),
     );
+    widget.onRead?.call();
     if (mounted) setState(() => _data = _load());
   }
 
@@ -98,6 +112,102 @@ class _MailboxScreenState extends State<MailboxScreen> {
   @override
   Widget build(BuildContext context) {
     final me = widget.session.effectiveCallsign;
+    final body = Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          child: SegmentedButton<MailFolder>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(value: MailFolder.inbox, label: Text('Inbox')),
+              ButtonSegment(value: MailFolder.sent, label: Text('Sent')),
+            ],
+            selected: {_folder},
+            onSelectionChanged: (next) => setState(() => _folder = next.first),
+          ),
+        ),
+        if (me.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(16),
+            child: Text(
+              'Connect to JS8Call or set your callsign under Notifications and backbone to see which messages are yours.',
+            ),
+          ),
+        Expanded(
+          child: FutureBuilder(
+            future: _data,
+            builder: (context, snapshot) {
+              if (!snapshot.hasData) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              final (messages, read) = snapshot.data!;
+              final shown = [
+                for (final message in messages)
+                  if (message.folder(me) == _folder) message,
+              ];
+              if (shown.isEmpty) {
+                return Center(
+                  child: Text(switch (_folder) {
+                    MailFolder.inbox => 'No messages to you yet.',
+                    MailFolder.groups => 'No group messages yet.',
+                    MailFolder.sent => 'Nothing sent yet.',
+                  }),
+                );
+              }
+              return ListView.separated(
+                padding: const EdgeInsets.only(bottom: 88),
+                itemCount: shown.length,
+                separatorBuilder: (_, _) => const Divider(height: 1),
+                itemBuilder: (context, index) {
+                  final message = shown[index];
+                  final unread =
+                      _folder != MailFolder.sent &&
+                      !read.contains(message.rowId);
+                  final entry = message.entry;
+                  final who = _folder == MailFolder.sent
+                      ? 'To ${entry.target}'
+                      : entry.target.startsWith('@')
+                      ? '${entry.sender} → ${entry.target}'
+                      : entry.sender;
+                  return ListTile(
+                    leading: Icon(
+                      unread ? Icons.mark_email_unread : Icons.mail_outline,
+                      color: unread
+                          ? Theme.of(context).colorScheme.primary
+                          : null,
+                    ),
+                    title: Text(
+                      who,
+                      style: TextStyle(
+                        fontWeight: unread ? FontWeight.bold : null,
+                      ),
+                    ),
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ChannelBadge(entry),
+                        const SizedBox(height: 2),
+                        Text(
+                          message.text,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                    trailing: Text(
+                      _stamp(entry.time),
+                      style: Theme.of(context).textTheme.labelSmall,
+                    ),
+                    onTap: () => _open(message),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+      ],
+    );
+    if (widget.embedded) return body;
     return Scaffold(
       appBar: AppBar(title: const Text('Messages')),
       floatingActionButton: FloatingActionButton.extended(
@@ -105,102 +215,7 @@ class _MailboxScreenState extends State<MailboxScreen> {
         icon: const Icon(Icons.edit_outlined),
         label: const Text('New message'),
       ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-            child: SegmentedButton<MailFolder>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: MailFolder.inbox, label: Text('Inbox')),
-                ButtonSegment(value: MailFolder.sent, label: Text('Sent')),
-              ],
-              selected: {_folder},
-              onSelectionChanged: (next) =>
-                  setState(() => _folder = next.first),
-            ),
-          ),
-          if (me.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Text(
-                'Connect to JS8Call or set your callsign under Notifications and backbone to see which messages are yours.',
-              ),
-            ),
-          Expanded(
-            child: FutureBuilder(
-              future: _data,
-              builder: (context, snapshot) {
-                if (!snapshot.hasData) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                final (messages, read) = snapshot.data!;
-                final shown = [
-                  for (final message in messages)
-                    if (message.folder(me) == _folder) message,
-                ];
-                if (shown.isEmpty) {
-                  return Center(
-                    child: Text(switch (_folder) {
-                      MailFolder.inbox => 'No messages to you yet.',
-                      MailFolder.groups => 'No group messages yet.',
-                      MailFolder.sent => 'Nothing sent yet.',
-                    }),
-                  );
-                }
-                return ListView.separated(
-                  padding: const EdgeInsets.only(bottom: 88),
-                  itemCount: shown.length,
-                  separatorBuilder: (_, _) => const Divider(height: 1),
-                  itemBuilder: (context, index) {
-                    final message = shown[index];
-                    final unread =
-                        _folder != MailFolder.sent &&
-                        !read.contains(message.rowId);
-                    final entry = message.entry;
-                    final who = _folder == MailFolder.sent
-                        ? 'To ${entry.target}'
-                        : entry.target.startsWith('@')
-                        ? '${entry.sender} → ${entry.target}'
-                        : entry.sender;
-                    return ListTile(
-                      leading: Icon(
-                        unread ? Icons.mark_email_unread : Icons.mail_outline,
-                        color: unread
-                            ? Theme.of(context).colorScheme.primary
-                            : null,
-                      ),
-                      title: Text(
-                        who,
-                        style: TextStyle(
-                          fontWeight: unread ? FontWeight.bold : null,
-                        ),
-                      ),
-                      subtitle: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          ChannelBadge(entry),
-                          const SizedBox(height: 2),
-                          Text(
-                            message.text,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ),
-                      trailing: Text(
-                        _stamp(entry.time),
-                        style: Theme.of(context).textTheme.labelSmall,
-                      ),
-                      onTap: () => _open(message),
-                    );
-                  },
-                );
-              },
-            ),
-          ),
-        ],
-      ),
+      body: body,
     );
   }
 }
@@ -241,10 +256,7 @@ class _MailDetailScreenState extends State<MailDetailScreen> {
             style: Theme.of(context).textTheme.headlineSmall,
           ),
           const SizedBox(height: 6),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: ChannelBadge(entry),
-          ),
+          Align(alignment: Alignment.centerLeft, child: ChannelBadge(entry)),
           const SizedBox(height: 6),
           Text(
             [

@@ -215,6 +215,4 @@ class _GroupsScreenState extends State<GroupsScreen> {
 }
 
 String? validateTarget(String? value, String invalid) =>
-    targetPattern.hasMatch((value ?? '').trim().toUpperCase())
-    ? null
-    : invalid;
+    targetPattern.hasMatch((value ?? '').trim().toUpperCase()) ? null : invalid;

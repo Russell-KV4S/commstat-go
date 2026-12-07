@@ -53,10 +53,8 @@ class ChannelBadge extends StatelessWidget {
           const SizedBox(width: 4),
           Text(
             channel.label,
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: foreground,
-              fontWeight: FontWeight.w600,
-            ),
+            style: Theme.of(context).textTheme.labelSmall
+                ?.copyWith(color: foreground, fontWeight: FontWeight.w600),
           ),
         ],
       ),

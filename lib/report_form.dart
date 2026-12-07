@@ -30,6 +30,7 @@ class _ReportFormState extends State<ReportForm> {
   final _remarks = TextEditingController();
   var _format = ReportFormat.current;
   var _scope = '1';
+  var _delivery = _ReportDelivery.radio;
   var _codes = List.filled(12, '4');
   bool _busy = false;
   String? _error;
@@ -45,11 +46,17 @@ class _ReportFormState extends State<ReportForm> {
     final target = await LastUsed.get('report_target');
     final grid = await LastUsed.get('report_grid');
     final scope = await LastUsed.get('report_scope');
+    final delivery = await LastUsed.get('report_delivery');
     if (!mounted) return;
     setState(() {
       if (_target.text.isEmpty) _target.text = target;
       if (_grid.text.isEmpty) _grid.text = grid;
       if (reportScopes.containsKey(scope)) _scope = scope;
+      _delivery = switch (delivery) {
+        'both' => _ReportDelivery.both,
+        'backbone' => _ReportDelivery.backbone,
+        _ => _ReportDelivery.radio,
+      };
     });
   }
 
@@ -77,6 +84,9 @@ class _ReportFormState extends State<ReportForm> {
     final sender = _sender.text.trim().toUpperCase();
     final target = _target.text.trim().toUpperCase();
     unawaited(LastUsed.set('report_target', target));
+    if (delivery != _ReportDelivery.local) {
+      unawaited(LastUsed.set('report_delivery', delivery.name));
+    }
     if (_format == ReportFormat.current) {
       unawaited(LastUsed.set('report_grid', _grid.text.trim().toUpperCase()));
       unawaited(LastUsed.set('report_scope', _scope));
@@ -279,6 +289,12 @@ class _ReportFormState extends State<ReportForm> {
     listenable: widget.session,
     builder: (context, _) {
       final connected = widget.session.client.state == LinkState.online;
+      final internetOk =
+          widget.session.operator.backbone &&
+          _format == ReportFormat.current &&
+          widget.session.effectiveCallsign.isNotEmpty;
+      final choice = internetOk ? _delivery : _ReportDelivery.radio;
+      final needsRadio = choice != _ReportDelivery.backbone;
       return Scaffold(
         appBar: AppBar(title: const Text('New StatRep')),
         body: Form(
@@ -443,53 +459,53 @@ class _ReportFormState extends State<ReportForm> {
                   ),
                 ],
                 const SizedBox(height: 12),
-                FilledButton.icon(
-                  onPressed: _busy || !connected
-                      ? null
-                      : () => _finish(_ReportDelivery.radio),
-                  icon: const Icon(Icons.cell_tower),
-                  label: const Text('Review and send'),
-                ),
-                if (widget.session.operator.backbone &&
-                    _format == ReportFormat.current)
-                  FilledButton.tonalIcon(
-                    onPressed:
-                        _busy ||
-                            !connected ||
-                            widget.session.effectiveCallsign.isEmpty
-                        ? null
-                        : () => _finish(_ReportDelivery.both),
-                    icon: const Icon(Icons.public),
-                    label: const Text('Review and send radio + online'),
-                  ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: _busy
-                            ? null
-                            : () => _finish(_ReportDelivery.local),
-                        child: const Text('Save locally'),
+                if (internetOk) ...[
+                  SegmentedButton<_ReportDelivery>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(
+                        value: _ReportDelivery.radio,
+                        icon: Icon(Icons.cell_tower),
+                        label: Text('Radio'),
                       ),
-                    ),
-                    if (widget.session.operator.backbone &&
-                        _format == ReportFormat.current) ...[
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed:
-                              _busy || widget.session.effectiveCallsign.isEmpty
-                              ? null
-                              : () => _finish(_ReportDelivery.backbone),
-                          icon: const Icon(Icons.cloud_upload_outlined),
-                          label: const Text('Publish online'),
-                        ),
+                      ButtonSegment(
+                        value: _ReportDelivery.both,
+                        icon: Icon(Icons.public),
+                        label: Text('Radio + Internet'),
+                      ),
+                      ButtonSegment(
+                        value: _ReportDelivery.backbone,
+                        icon: Icon(Icons.cloud_upload_outlined),
+                        label: Text('Internet'),
                       ),
                     ],
-                  ],
+                    selected: {choice},
+                    onSelectionChanged: _busy
+                        ? null
+                        : (value) => setState(() => _delivery = value.first),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                FilledButton.icon(
+                  onPressed: _busy || (needsRadio && !connected)
+                      ? null
+                      : () => _finish(choice),
+                  icon: Icon(
+                    choice == _ReportDelivery.backbone
+                        ? Icons.cloud_upload_outlined
+                        : Icons.send,
+                  ),
+                  label: const Text('Review and send'),
                 ),
-                if (!connected)
+                Center(
+                  child: TextButton(
+                    onPressed: _busy
+                        ? null
+                        : () => _finish(_ReportDelivery.local),
+                    child: const Text('Save locally only'),
+                  ),
+                ),
+                if (!connected && needsRadio)
                   const Text(
                     'Connect to JS8Call to send by radio.',
                     textAlign: TextAlign.center,

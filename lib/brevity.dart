@@ -304,6 +304,7 @@ String insertBrevityCode(String remarks, String code) {
 class BrevityDecoded {
   const BrevityDecoded(this.code, this.title, this.lines);
   final String code, title;
+
   /// Caption, choice name, and a longer description when the list has one.
   final List<(String, String, String)> lines;
 }

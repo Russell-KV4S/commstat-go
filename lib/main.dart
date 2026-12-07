@@ -68,7 +68,15 @@ class _CommStatGoState extends State<CommStatGo> {
   );
 }
 
-enum _FieldAction { directedLog, operator, groups, appearance, privacy, exit }
+enum _FieldAction {
+  connection,
+  directedLog,
+  operator,
+  groups,
+  appearance,
+  privacy,
+  exit,
+}
 
 class FieldScreen extends StatefulWidget {
   const FieldScreen({super.key, required this.themes});
@@ -151,14 +159,6 @@ class _FieldScreenState extends State<FieldScreen> {
     }
   }
 
-  Future<void> _openMail() async {
-    await Navigator.push<void>(
-      context,
-      MaterialPageRoute(builder: (_) => MailboxScreen(session: _session)),
-    );
-    unawaited(_refreshMail());
-  }
-
   Future<void> _messageTo(String callsign) async {
     final result = await Navigator.push<String>(
       context,
@@ -178,6 +178,39 @@ class _FieldScreenState extends State<FieldScreen> {
       _savedGroups = groups;
       if (_group != null && !groups.contains(_group)) _group = null;
     });
+  }
+
+  static const _moreKinds = [
+    TrafficKind.command,
+    TrafficKind.bulletin,
+    TrafficKind.marquee,
+    TrafficKind.checkIn,
+    TrafficKind.heartbeat,
+    TrafficKind.message,
+  ];
+
+  /// The less common traffic types, kept out of the chip row.
+  Widget _moreFilter() {
+    final active = !_groupsOnly && _moreKinds.contains(_filter);
+    return PopupMenuButton<TrafficKind>(
+      tooltip: 'More traffic types',
+      onSelected: (kind) {
+        _filter = kind;
+        _groupsOnly = false;
+        _refresh(reset: true);
+      },
+      itemBuilder: (_) => [
+        for (final kind in _moreKinds)
+          PopupMenuItem(value: kind, child: Text(kind.label)),
+      ],
+      child: Chip(
+        label: Text(active ? _filter!.label : 'More'),
+        avatar: active ? const Icon(Icons.check, size: 16) : null,
+        deleteIcon: const Icon(Icons.arrow_drop_down),
+        onDeleted: null,
+        side: active ? BorderSide.none : null,
+      ),
+    );
   }
 
   /// A chip that opens a menu of "All groups" and each saved group.
@@ -203,7 +236,10 @@ class _FieldScreenState extends State<FieldScreen> {
         PopupMenuItem(value: group, child: Text(group)),
       const PopupMenuDivider(),
       if (_groupsOnly)
-        const PopupMenuItem(value: '\u0000off', child: Text('Show all traffic')),
+        const PopupMenuItem(
+          value: '\u0000off',
+          child: Text('Show all traffic'),
+        ),
       const PopupMenuItem(value: '\u0000manage', child: Text('Manage groups…')),
     ],
     child: Chip(
@@ -215,14 +251,13 @@ class _FieldScreenState extends State<FieldScreen> {
     ),
   );
 
-  Future<List<TrafficEntry>> _read() =>
-      _session.log.entries(
-        kind: _activeFilter,
-        groupsOnly: _page == 0 && _groupsOnly,
-        group: _page == 0 && _groupsOnly ? _group : null,
-        query: _page == 2 ? '' : _query,
-        limit: _limit + 1,
-      );
+  Future<List<TrafficEntry>> _read() => _session.log.entries(
+    kind: _activeFilter,
+    groupsOnly: _page == 0 && _groupsOnly,
+    group: _page == 0 && _groupsOnly ? _group : null,
+    query: _page >= 2 ? '' : _query,
+    limit: _limit + 1,
+  );
 
   void _refresh({bool reset = false}) => setState(() {
     if (reset) _limit = 50;
@@ -326,6 +361,8 @@ class _FieldScreenState extends State<FieldScreen> {
 
   void _fieldAction(_FieldAction action) {
     switch (action) {
+      case _FieldAction.connection:
+        _connection();
       case _FieldAction.directedLog:
         Navigator.push<void>(
           context,
@@ -406,7 +443,7 @@ class _FieldScreenState extends State<FieldScreen> {
                   style: TextStyle(fontWeight: FontWeight.bold),
                 ),
           actions: [
-            if (_page != 2)
+            if (_page < 2)
               IconButton(
                 tooltip: _searching ? 'Close search' : 'Search traffic',
                 onPressed: () {
@@ -419,33 +456,19 @@ class _FieldScreenState extends State<FieldScreen> {
                 },
                 icon: Icon(_searching ? Icons.close : Icons.search),
               ),
-            IconButton(
-              tooltip: 'Messages',
-              onPressed: _session.initialized ? _openMail : null,
-              icon: Badge(
-                isLabelVisible: _unreadMail > 0,
-                label: Text('$_unreadMail'),
-                child: const Icon(Icons.mail_outline),
-              ),
-            ),
-            IconButton(
-              tooltip: 'Headline feed',
-              onPressed: _openNews,
-              icon: const Icon(Icons.newspaper_outlined),
-            ),
-            IconButton(
-              tooltip: 'Connection settings',
-              onPressed: _session.initialized ? _connection : null,
-              icon: const Icon(Icons.settings_outlined),
-            ),
             PopupMenuButton<_FieldAction>(
               tooltip: 'Field tools',
               enabled: _session.initialized,
               onSelected: _fieldAction,
               itemBuilder: (_) => [
                 const PopupMenuItem(
-                  value: _FieldAction.directedLog,
-                  child: Text('DIRECTED.TXT'),
+                  enabled: false,
+                  height: 32,
+                  child: Text('Settings'),
+                ),
+                const PopupMenuItem(
+                  value: _FieldAction.connection,
+                  child: Text('JS8Call connection'),
                 ),
                 const PopupMenuItem(
                   value: _FieldAction.operator,
@@ -458,6 +481,11 @@ class _FieldScreenState extends State<FieldScreen> {
                 const PopupMenuItem(
                   value: _FieldAction.appearance,
                   child: Text('Appearance'),
+                ),
+                const PopupMenuDivider(),
+                const PopupMenuItem(
+                  value: _FieldAction.directedLog,
+                  child: Text('DIRECTED.TXT'),
                 ),
                 const PopupMenuItem(
                   value: _FieldAction.privacy,
@@ -480,29 +508,38 @@ class _FieldScreenState extends State<FieldScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                    child: Material(
-                      color: state == LinkState.online
-                          ? scheme.primaryContainer
-                          : scheme.surfaceContainer,
-                      borderRadius: BorderRadius.circular(16),
-                      child: ListTile(
-                        onTap: _session.initialized ? _connection : null,
-                        leading: Icon(
-                          state == LinkState.online
-                              ? Icons.cell_tower
-                              : Icons.sensors_off,
+                  Material(
+                    color: state == LinkState.online
+                        ? scheme.primaryContainer
+                        : scheme.surfaceContainerHigh,
+                    child: InkWell(
+                      onTap: _session.initialized ? _connection : null,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 10,
                         ),
-                        title: Text(
-                          'JS8Call · ${state.label}',
-                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        child: Row(
+                          children: [
+                            Icon(
+                              state == LinkState.online
+                                  ? Icons.cell_tower
+                                  : Icons.sensors_off,
+                              size: 18,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                'JS8Call · ${state.label}'
+                                '${_session.address == null ? ' · Tap to set up' : ' · ${_session.address}'}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.labelLarge,
+                              ),
+                            ),
+                            const Icon(Icons.chevron_right, size: 18),
+                          ],
                         ),
-                        subtitle: Text(
-                          _session.address?.toString() ??
-                              'Configure a TCP connection',
-                        ),
-                        trailing: const Icon(Icons.chevron_right),
                       ),
                     ),
                   ),
@@ -521,36 +558,53 @@ class _FieldScreenState extends State<FieldScreen> {
                       height: 52,
                       child: ListView(
                         scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 8,
+                        ),
                         children: [
-                          for (final kind in [null, ...TrafficKind.values])
-                            Padding(
-                              padding: const EdgeInsets.only(right: 8),
-                              child: FilterChip(
-                                label: Text(kind?.label ?? 'All traffic'),
-                                selected: !_groupsOnly && _filter == kind,
-                                onSelected: (_) {
-                                  _filter = kind;
-                                  _groupsOnly = false;
-                                  _refresh(reset: true);
-                                },
-                              ),
-                            ),
-                          Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: _groupFilter(),
+                          FilterChip(
+                            label: const Text('All'),
+                            selected: !_groupsOnly && _filter == null,
+                            onSelected: (_) {
+                              _filter = null;
+                              _groupsOnly = false;
+                              _group = null;
+                              _refresh(reset: true);
+                            },
                           ),
+                          const SizedBox(width: 8),
+                          FilterChip(
+                            label: const Text('Directed'),
+                            selected:
+                                !_groupsOnly && _filter == TrafficKind.directed,
+                            onSelected: (_) {
+                              _filter = TrafficKind.directed;
+                              _groupsOnly = false;
+                              _refresh(reset: true);
+                            },
+                          ),
+                          const SizedBox(width: 8),
+                          _groupFilter(),
+                          const SizedBox(width: 8),
+                          _moreFilter(),
                         ],
                       ),
                     ),
                   ],
                   Expanded(
-                    child: _page == 2
+                    child: _page == 3
                         ? StationMap(
                             log: _session.log,
                             changes: _session.changes,
                             me: _session.effectiveCallsign,
                             onMessage: (callsign) => _messageTo(callsign),
+                          )
+                        : _page == 2
+                        ? MailboxScreen(
+                            session: _session,
+                            embedded: true,
+                            onRead: _refreshMail,
                           )
                         : _logView(),
                   ),
@@ -559,8 +613,14 @@ class _FieldScreenState extends State<FieldScreen> {
             ),
           ),
         ),
-        floatingActionButton: _page == 2
+        floatingActionButton: _page == 3
             ? null
+            : _page == 2
+            ? FloatingActionButton.extended(
+                onPressed: () => _messageTo(''),
+                icon: const Icon(Icons.edit_outlined),
+                label: const Text('New message'),
+              )
             : FloatingActionButton.extended(
                 onPressed: _compose,
                 icon: const Icon(Icons.edit_note),
@@ -572,16 +632,27 @@ class _FieldScreenState extends State<FieldScreen> {
             _page = page;
             _refresh(reset: true);
           },
-          destinations: const [
-            NavigationDestination(
+          destinations: [
+            const NavigationDestination(
               icon: Icon(Icons.monitor_heart_outlined),
               label: 'Traffic',
             ),
-            NavigationDestination(
+            const NavigationDestination(
               icon: Icon(Icons.assignment_outlined),
               label: 'StatReps',
             ),
-            NavigationDestination(icon: Icon(Icons.map_outlined), label: 'Map'),
+            NavigationDestination(
+              icon: Badge(
+                isLabelVisible: _unreadMail > 0,
+                label: Text('$_unreadMail'),
+                child: const Icon(Icons.mail_outline),
+              ),
+              label: 'Messages',
+            ),
+            const NavigationDestination(
+              icon: Icon(Icons.map_outlined),
+              label: 'Map',
+            ),
           ],
         ),
       );
@@ -738,10 +809,7 @@ class _TrafficDetail extends StatelessWidget {
         children: [
           Text(_route(entry), style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(height: 6),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: ChannelBadge(entry),
-          ),
+          Align(alignment: Alignment.centerLeft, child: ChannelBadge(entry)),
           const SizedBox(height: 6),
           Text(
             [
