@@ -1,7 +1,7 @@
 # CommStat Go — Project Specification & Engineering Guide
 ### Cross-platform JS8Call & CommStat mobile field companion (Flutter / Android / iOS)
 
-> **Last updated 2026-12-07.** **0.9.6+35** (latest source; `flutter analyze` clean, 48 tests pass, `commstat-go-0.9.6-debug.apk` built; last signed Play `.aab` is `0.5.1+9`).
+> **Last updated 2026-12-07.** **0.9.6+35** (latest source; `flutter analyze` clean, 48 tests pass, `commstat-go-0.9.6-debug.apk` built; last signed Play `.aab` is `0.9.6+35`, in the Closed testing - Alpha draft).
 > **Version highlights:** `0.9.6` bug-fix & battery overhaul (removed permanent wake/Wi-Fi locks in `KeepAliveService` in favor of bounded 5 s pulses, O(1) `FileChannel` seek + `stat` fast-path and adaptive polling/backoff in `DirectedFollower`, SMB inner timeout teardown, `Js8Client` health probes/timeout teardown/background pause, `BackboneBatch` `MESSAGES::` blank-line & `messages:$id` link fixes, `MSG` classification fix, 30-min alert window, SQL `COUNT(*)` unread mail, SQLite WAL, FNV-1a `tileFolderId`, antimeridian tile math, pooled `HttpClient`, paused off-screen timers, persistent tabs); `0.9.5` Hide SNR switch; `0.9.4` About screen; `0.9.1–0.9.3` 16 themes + per-theme RGB/hex color overrides; `0.9.0` main screen redesign & one-button StatRep send; `0.8.0–0.8.8` Brevity V2.0 builder & full-verse decoder, Radio/Internet badges, Groups & last-used defaults, search & Exit, message-sender shortcuts; `0.7.0–0.7.6` Mailbox, Alert on every StatRep, OSM/custom street map + 300 MB cache + offline area download + distance/bearing, station speed control removed, Buy Me a Coffee card; `0.6.0–0.6.2` SMB 1/2.1 network share linking & Android `KeepAliveService` foreground service.
 
 ---
@@ -126,7 +126,7 @@ CommStat Go is an independent, offline-first Flutter mobile field companion for 
 - **Open for Google Play Closed Testing:**
   - In-app **Report content** (`mailto:`) and **Hide callsign** (local block) tools if required by Play UGC policy (`../PLAY_ANSWERS_DRAFT.md`).
   - Play Console declarations for post-`0.5.1` features: `FOREGROUND_SERVICE_CONNECTED_DEVICE` + demo video, street-map Data safety check, Buy Me a Coffee card decision (keep vs. build-flag out on Play).
-  - Run `../build-signed-release.ps1` for a signed `0.9.6+` `.aab`, update `RELEASE.md`, and upload to **Closed testing - Alpha** (`commstat-go-testers@googlegroups.com`, 12+ testers for 14 days).
+  - Done December 7, 2026: signed `0.9.6+35` `.aab` built and put in the **Closed testing - Alpha** draft (saved, not sent for review). Still to finish: the testers' opt-in and sending for review (`commstat-go-testers@googlegroups.com`, 12+ testers for 14 days).
 - **Held items (do not start unless the owner asks):**
   - AmRRON StatRep 4.0 (needs real sample messages).
   - Outreach message to upstream maintainer Manuel Ochoa (N0DDK).
