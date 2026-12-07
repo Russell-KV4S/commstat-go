@@ -74,7 +74,6 @@ void main() {
     final inspiration = found.single.lines.firstWhere(
       (l) => l.$2.contains('Chronicles'),
     );
-    expect(inspiration.$3, contains('be strong and courageous'.substring(0, 0)));
     expect(inspiration.$3, contains('LORD our God'));
   });
 }
