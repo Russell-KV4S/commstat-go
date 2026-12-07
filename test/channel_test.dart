@@ -20,9 +20,6 @@ void main() {
     expect(channelOf(_e(TrafficSource.directedFile)), Channel.radio);
     expect(channelOf(_e(TrafficSource.backbone)), Channel.internet);
     expect(channelOf(_e(TrafficSource.local, Direction.saved)), Channel.local);
-    expect(
-      channelOf(_e(TrafficSource.js8, Direction.published)),
-      Channel.both,
-    );
+    expect(channelOf(_e(TrafficSource.js8, Direction.published)), Channel.both);
   });
 }

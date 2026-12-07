@@ -55,12 +55,15 @@ class _CommStatGoState extends State<CommStatGo> {
     builder: (context, _) {
       final choice = _themes.choice;
       final follows = choice == AppThemeChoice.system;
-      final fixed = buildTheme(choice, Brightness.light);
+      final colors = _themes.overridesFor(choice);
+      final fixed = buildTheme(choice, Brightness.light, colors);
       return MaterialApp(
         title: 'CommStat Go',
         debugShowCheckedModeBanner: false,
-        theme: follows ? buildTheme(choice, Brightness.light) : fixed,
-        darkTheme: follows ? buildTheme(choice, Brightness.dark) : fixed,
+        theme: follows ? buildTheme(choice, Brightness.light, colors) : fixed,
+        darkTheme: follows
+            ? buildTheme(choice, Brightness.dark, colors)
+            : fixed,
         themeMode: follows ? ThemeMode.system : ThemeMode.light,
         home: FieldScreen(themes: _themes),
       );
