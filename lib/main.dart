@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_theme.dart';
@@ -65,7 +66,7 @@ class _CommStatGoState extends State<CommStatGo> {
   );
 }
 
-enum _FieldAction { directedLog, operator, groups, appearance, privacy }
+enum _FieldAction { directedLog, operator, groups, appearance, privacy, exit }
 
 class FieldScreen extends StatefulWidget {
   const FieldScreen({super.key, required this.themes});
@@ -87,6 +88,9 @@ class _FieldScreenState extends State<FieldScreen> {
   TrafficKind? _filter;
   var _groupsOnly = false;
   String? _group;
+  var _searching = false;
+  var _query = '';
+  final _searchField = TextEditingController();
   var _savedGroups = const <String>[];
   var _page = 0;
   var _limit = 50;
@@ -202,6 +206,7 @@ class _FieldScreenState extends State<FieldScreen> {
         kind: _activeFilter,
         groupsOnly: _page == 0 && _groupsOnly,
         group: _page == 0 && _groupsOnly ? _group : null,
+        query: _page == 2 ? '' : _query,
         limit: _limit + 1,
       );
 
@@ -214,6 +219,7 @@ class _FieldScreenState extends State<FieldScreen> {
   void dispose() {
     _refreshTimer?.cancel();
     unawaited(_updates.cancel());
+    _searchField.dispose();
     _lifecycle.dispose();
     _background.dispose();
     _directed.dispose();
@@ -275,6 +281,35 @@ class _FieldScreenState extends State<FieldScreen> {
     }
   }
 
+  /// Closes the app. When it is set to keep running in the background, that
+  /// is switched off first so the service does not outlive the app.
+  Future<void> _exit() async {
+    if (_background.enabled) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Exit CommStat Go?'),
+          content: const Text(
+            'Background operation is on. Exiting stops it, so new traffic is not received until you open the app and turn it on again.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Exit'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+      await _background.set(false);
+    }
+    await SystemNavigator.pop();
+  }
+
   void _fieldAction(_FieldAction action) {
     switch (action) {
       case _FieldAction.directedLog:
@@ -307,6 +342,8 @@ class _FieldScreenState extends State<FieldScreen> {
             builder: (_) => AppearanceScreen(controller: widget.themes),
           ),
         );
+      case _FieldAction.exit:
+        _exit();
       case _FieldAction.privacy:
         Navigator.push<void>(
           context,
@@ -335,11 +372,39 @@ class _FieldScreenState extends State<FieldScreen> {
       final state = _session.client.state;
       return Scaffold(
         appBar: AppBar(
-          title: const Text(
-            'CommStat Go',
-            style: TextStyle(fontWeight: FontWeight.bold),
-          ),
+          title: _searching
+              ? TextField(
+                  controller: _searchField,
+                  autofocus: true,
+                  autocorrect: false,
+                  textInputAction: TextInputAction.search,
+                  decoration: const InputDecoration(
+                    hintText: 'Search callsign, group, grid or text',
+                    border: InputBorder.none,
+                  ),
+                  onChanged: (value) {
+                    _query = value;
+                    _refresh(reset: true);
+                  },
+                )
+              : const Text(
+                  'CommStat Go',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
           actions: [
+            if (_page != 2)
+              IconButton(
+                tooltip: _searching ? 'Close search' : 'Search traffic',
+                onPressed: () {
+                  _searching = !_searching;
+                  if (!_searching) {
+                    _searchField.clear();
+                    _query = '';
+                  }
+                  _refresh(reset: true);
+                },
+                icon: Icon(_searching ? Icons.close : Icons.search),
+              ),
             IconButton(
               tooltip: 'Messages',
               onPressed: _session.initialized ? _openMail : null,
@@ -383,6 +448,11 @@ class _FieldScreenState extends State<FieldScreen> {
                 const PopupMenuItem(
                   value: _FieldAction.privacy,
                   child: Text('Privacy and data'),
+                ),
+                const PopupMenuDivider(),
+                const PopupMenuItem(
+                  value: _FieldAction.exit,
+                  child: Text('Exit'),
                 ),
               ],
             ),
@@ -504,7 +574,7 @@ class _FieldScreenState extends State<FieldScreen> {
   );
 
   Widget _logView() => FutureBuilder(
-    key: ValueKey((_activeFilter, _groupsOnly, _group)),
+    key: ValueKey((_activeFilter, _groupsOnly, _group, _query)),
     future: _entries,
     builder: (context, snapshot) {
       if (snapshot.hasError) {

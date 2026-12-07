@@ -523,22 +523,33 @@ class FieldLog {
     TrafficKind? kind,
     bool groupsOnly = false,
     String? group,
+    String query = '',
     required int limit,
   }) async {
+    final where = <String>[];
+    final args = <Object?>[];
+    if (group != null) {
+      where.add("kind = 'message' AND target = ?");
+      args.add(group);
+    } else if (groupsOnly) {
+      where.add("kind = 'message' AND target LIKE '@%'");
+    } else if (kind != null) {
+      where.add('kind = ?');
+      args.add(kind.name);
+    }
+    final text = query.trim();
+    if (text.isNotEmpty) {
+      final like =
+          '%${text.replaceAll('!', '!!').replaceAll('%', '!%').replaceAll('_', '!_')}%';
+      where.add(
+        "(sender LIKE ? ESCAPE '!' OR target LIKE ? ESCAPE '!' OR body LIKE ? ESCAPE '!' OR grid LIKE ? ESCAPE '!')",
+      );
+      args.addAll([like, like, like, like]);
+    }
     final rows = await (await _database).query(
       'traffic',
-      where: group != null
-          ? "kind = 'message' AND target = ?"
-          : groupsOnly
-          ? "kind = 'message' AND target LIKE '@%'"
-          : kind == null
-          ? null
-          : 'kind = ?',
-      whereArgs: group != null
-          ? [group]
-          : groupsOnly || kind == null
-          ? null
-          : [kind.name],
+      where: where.isEmpty ? null : where.join(' AND '),
+      whereArgs: args.isEmpty ? null : args,
       orderBy: 'time DESC, id DESC',
       limit: limit,
     );
