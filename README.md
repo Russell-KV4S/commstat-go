@@ -10,31 +10,35 @@ flutter pub get
 flutter run
 ```
 
-Enable the TCP API in JS8Call on the station computer. In CommStat Go, open **JS8Call connection** and enter the station's IP address or hostname and TCP port, typically 2442. The same connection screen works over a local network, a field hotspot, or Tailscale. An Android emulator can reach a server on its host at `10.0.2.2`. On iOS, grant local network access when prompted.
+Enable the TCP API in JS8Call on the station computer. In CommStat Go, tap the status strip or open **⋮ → JS8Call connection** and enter the station's IP address or hostname and TCP port, typically 2442. The same connection screen works over a local network, a field hotspot, or Tailscale, with automatic reconnect and idle health checks. An Android emulator can reach a server on its host at `10.0.2.2`. On iOS, grant local network access when prompted.
 
 ## Follow the JS8Call log
 
-Enable log writing in JS8Call, then use **File → Open log directory** on the station computer to locate `DIRECTED.TXT`. Make the live log available through the phone’s Files picker, for example with a shared folder or a file provider that keeps it updated. On the phone, open **Field tools → DIRECTED.TXT → Link DIRECTED.TXT** and select the log once.
+Enable log writing in JS8Call, then use **File → Open log directory** on the station computer to locate `DIRECTED.TXT`. Open **⋮ → DIRECTED.TXT** to link it in either of two ways:
 
-CommStat Go remembers the linked file, checks for new lines about every five seconds while active, and catches up after reopening. It saves its position, skips records already received over TCP, and backfills quietly when you link a file or its contents are rotated. If a provider revokes access after the file moves, link it again. **Import a snapshot** is available for archived exports. TCP continues to handle live traffic and radio submission.
+- **Link DIRECTED.TXT** uses the phone's Files picker to select a synced or shared log once.
+- **Link network share** connects directly to a shared folder such as `\\192.168.1.50\JS8Call\DIRECTED.TXT` over SMB (with optional credentials kept in the device's secure storage).
 
-## Traffic and reports
+CommStat Go remembers the linked file, checks automatically for new lines (slowing down when idle or in the background to save battery), and catches up after reopening. It saves its byte position, skips records already received over TCP, and backfills quietly when you link a file or its contents are rotated. **Import a snapshot** is available for archived exports. TCP continues to handle live traffic and radio submission.
 
-- Traffic receives JS8Call `RX.DIRECTED` events and keeps their original text. Filters include StatReps, `CS?`, check-ins, heartbeats, messages prefixed with BULLETIN or MARQUEE, and desktop CommStat alert frames under Bulletin.
-- Open **Headline feed** from the newspaper icon, then open **Feed settings**. Choose a preset or enter an HTTPS RSS or Atom URL. Traffic rotates the latest headlines after setup. The feed refreshes while the app is running and shows cached headlines when the source cannot be reached.
-- The StatRep composer and viewer support the desktop 5.1 wire format, including all-green compression, and the legacy F!301 and F!304 frames recognized by the supplied desktop version. Those legacy frames carry their condition codes without a grid.
-- **Save locally** records a report in SQLite. **Review and send** previews the wire text and checks the JS8Call callsign, selected station, and transmit text. The log records TCP submission. Use the station or an RF receiver to verify transmission and delivery.
-- The local log and station settings persist across app launches. An enabled TCP connection retries automatically.
+## Traffic, StatReps, Brevity, and Messages
 
-## Offline map, notifications, and backbone
+- **Traffic & filters:** Receives JS8Call `RX.DIRECTED` events and keeps their original text. Filter with **All**, **Directed**, **Groups ▾** (managed under **⋮ → My groups**), and **More ▾** (`Command`, `Bulletin`, `Marquee`, `Check-in`, `Heartbeat`, `Message`), or use the app-bar **Search** icon. Every item wears a **Radio**, **Internet**, **Radio + Internet**, or **Local only** channel badge.
+- **Headline feed:** Tap the **Headline feed** banner on Traffic (or open **Feed settings** from it) to choose BBC World, Al Jazeera, NPR, or a custom HTTPS RSS/Atom URL. Headlines rotate while Traffic is visible and are cached for offline viewing.
+- **StatReps & Brevity:** The **StatReps** tab and **New StatRep** composer support the desktop 5.1 wire format (including `+` all-green compression) and legacy `F!301` and `F!304` frames. Choose **Radio**, **Radio + Internet**, **Internet**, or **Save locally only**, and use **Brevity code** to build 8-character V2.0 codes (with inline plain-English and full-verse decoding on detail views).
+- **Messages (Mailbox):** The **Messages** tab provides **Inbox** and **Sent** folders with an unread badge, plus **New message** and quick-reply buttons to send `MSG` / `DM:` messages by radio, online, or (for `@GROUP`s) both.
+- **Appearance & display:** Open **⋮ → Appearance** to choose from 16 themes (including **Follow system**), customize per-theme Accent/Background/Panel/Text colors, or toggle **Hide SNR** to omit dB figures and SNR-only replies from lists. Use **⋮ → Exit** to cleanly stop background operation and close the app.
 
-Open **Map** for station pins derived from grid-bearing traffic in the local log. The map uses the latest known grid for each station and colors the pin by the latest StatRep status. Tap a pin or open **Station list** for the callsign, grid, and position time. Multiple stations at the same point share a pin. Positions are approximate Maidenhead cell centers. The bundled world tiles provide regional context at native zooms 0–3 and can be enlarged to inspect pins.
+## Offline & street map, notifications, background, and backbone
 
-Open **Field tools → Notifications and backbone** to enable either feature. Enter the operator callsign manually or leave the field empty to use the callsign from JS8Call.
+Open **Map** for station pins derived from grid-bearing traffic in the local log. The map uses the latest known grid for each station and colors pins by StatRep status. Tap a pin or open the station list to search by callsign/grid, see great-circle distance and bearing from **My grid square**, or press and hold a station to message it. Bundled Natural Earth tiles provide offline world context at zooms 0–3, with optional OpenStreetMap or custom HTTPS street tiles cached up to 300 MB (plus an **Offline map** area downloader for custom tile servers).
 
-- **On-device alerts** cover new red or explicitly prioritized StatReps, bulletins, and callsign mentions. The app uses the phone's notification permission and can show alerts while it is running and receiving traffic.
-- **CommStat backbone** is off by default. It sends the operator callsign to `commstat.app` to fetch traffic, maintains separate checkpoints for reports and messages, and offers **Sync now**. With the backbone enabled, **Review and publish online** publishes a StatRep 5.1 after confirmation. The local log retains history independently of desktop update and delete directives.
-- JS8Call TCP, log import, offline history, and the map work with the backbone disabled.
+Open **⋮ → Notifications and backbone** to configure alerts, background operation, and optional backbone sync. Enter the operator callsign manually or leave it blank to use the callsign from JS8Call.
+
+- **On-device alerts** cover priority/red StatReps, bulletins, and callsign mentions, with an **Alert on every StatRep** toggle for routine reports.
+- **Keep running in the background** (Android) runs a `connectedDevice` foreground service with an ongoing notification (and **Exit** button) so JS8Call, log following, and alerts stay active with the screen off using brief wake-lock pulses.
+- **CommStat backbone** is off by default. It polls `commstat.app` every three minutes while active, maintains independent report and message cursors, and offers **Sync now** plus explicit online publication.
+- JS8Call TCP, log import, offline history, and the bundled map work with the backbone disabled.
 
 Basemap data comes from [Natural Earth 1:110m countries](https://github.com/nvkelso/natural-earth-vector/blob/v5.1.2/geojson/ne_110m_admin_0_countries.geojson). To regenerate the bundled tiles, run `python tool/build_basemap.py` with Pillow installed.
 
