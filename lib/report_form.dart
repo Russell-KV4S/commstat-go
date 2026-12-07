@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'brevity.dart';
 import 'brevity_screen.dart';
 import 'js8_client.dart';
+import 'operator_options.dart';
 import 'saved_groups.dart';
 import 'station_session.dart';
 import 'statrep.dart';
@@ -180,11 +181,25 @@ class _ReportFormState extends State<ReportForm> {
         );
         if (confirmed != true || !mounted) return;
         if (internet) {
+          if (!widget.session.operator.backbone ||
+              widget.session.effectiveCallsign != sender ||
+              !isOperatorCallsign(sender)) {
+            throw StateError(
+              'Enable the backbone and match the configured operator callsign.',
+            );
+          }
           final pending = entry(Direction.uncertain);
-          pendingId = await widget.session.add(pending);
-          final serverId = await widget.session.publishToBackbone(pending);
+          final id = pendingId = await widget.session.add(pending);
+          final int serverId;
+          try {
+            serverId = await widget.session.publishToBackbone(pending);
+          } on StateError {
+            await widget.session.remove(id);
+            pendingId = null;
+            rethrow;
+          }
           submitted = true;
-          await widget.session.markPublished(pendingId, serverId);
+          await widget.session.markPublished(id, serverId);
         } else {
           await widget.session.client.submitReport(wire, sender, () async {
             pendingId = await widget.session.add(entry(Direction.uncertain));
@@ -200,7 +215,9 @@ class _ReportFormState extends State<ReportForm> {
               );
               await widget.session.markPublished(pendingId!, serverId);
             } catch (error) {
-              onlineFailure = error is StateError ? error.message.toString() : 'Check the connection and try publishing again from the log.';
+              onlineFailure = error is StateError
+                  ? error.message.toString()
+                  : 'Check the connection and try publishing again.';
             }
           }
         }
@@ -319,7 +336,10 @@ class _ReportFormState extends State<ReportForm> {
                       : (format) => setState(() {
                           _format = format!;
                           _scope = '1';
-                          _codes = List.filled(_format.fields.length, '');
+                          _codes = List.filled(
+                            _format.fields.length,
+                            _format == ReportFormat.current ? '4' : '',
+                          );
                         }),
                 ),
                 const SizedBox(height: 12),

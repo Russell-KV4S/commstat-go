@@ -95,6 +95,18 @@ private final class DirectedFileAccess: NSObject, UIDocumentPickerDelegate {
     switch call.method {
     case "choose":
       choose(result)
+    case "stat":
+      guard let args = call.arguments as? [String: Any],
+        let token = args["token"] as? String,
+        let bookmark = Data(base64Encoded: token)
+      else {
+        result(nil)
+        return
+      }
+      reader.async {
+        let stats = self.stat(bookmark)
+        DispatchQueue.main.async { result(stats) }
+      }
     case "read":
       guard let args = call.arguments as? [String: Any],
         let token = args["token"] as? String,
@@ -170,6 +182,22 @@ private final class DirectedFileAccess: NSObject, UIDocumentPickerDelegate {
     } catch {
       reply?(FlutterError(code: "file_link_failed", message: "The provider could not grant continuing access to this file.", details: nil))
     }
+  }
+
+  private func stat(_ bookmark: Data) -> [String: Int64]? {
+    var stale = false
+    guard let url = try? URL(resolvingBookmarkData: bookmark, options: .withoutUI,
+      relativeTo: nil, bookmarkDataIsStale: &stale) else {
+      return nil
+    }
+    let scoped = url.startAccessingSecurityScopedResource()
+    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+    guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
+      let size = values.fileSize else {
+      return nil
+    }
+    let modifiedMs = Int64((values.contentModificationDate?.timeIntervalSince1970 ?? 0) * 1000)
+    return ["size": Int64(size), "modified": modifiedMs]
   }
 
   private func read(_ bookmark: Data, offset: UInt64, limit: Int) throws -> Data {

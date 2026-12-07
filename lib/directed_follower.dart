@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'directed_source.dart';
+import 'js8_client.dart';
 import 'smb_log.dart';
 import 'station_session.dart';
 
@@ -18,9 +19,11 @@ class DirectedFollower extends ChangeNotifier {
   DirectedSource? source;
   DateTime? lastCheck;
   String? problem;
+  VoidCallback? onBackgroundWork;
   bool busy = false, ready = false;
-  bool _active = true, _reading = false, _closed = false;
-  int _revision = 0;
+  bool _active = true, _inBackground = false, _reading = false, _closed = false;
+  int _revision = 0, _idlePolls = 0, _errorStreak = 0;
+  int? _lastKnownModified;
   Timer? _timer;
   SmbLogReader? _smb;
   final _credentials = SmbCredentials();
@@ -37,20 +40,51 @@ class DirectedFollower extends ChangeNotifier {
     _start();
   }
 
-  void setActive(bool value) {
-    if (_active == value) return;
-    _active = value;
+  void setActive(bool value) =>
+      setMode(active: value, inBackground: false);
+
+  void setMode({required bool active, required bool inBackground}) {
+    final changed = _active != active || _inBackground != inBackground;
+    if (!changed) return;
+    final returningToForeground = _inBackground && !inBackground && active;
+    _active = active;
+    _inBackground = inBackground;
+    if (returningToForeground) {
+      _idlePolls = 0;
+      _errorStreak = 0;
+    }
     _start();
   }
 
   void _start() {
     _timer?.cancel();
     if (!_active || _closed || source == null || busy) return;
-    _timer = Timer.periodic(
-      const Duration(seconds: 5),
-      (_) => unawaited(check()),
-    );
     unawaited(check());
+  }
+
+  Duration _nextInterval() {
+    if (_errorStreak > 0) {
+      final seconds = (10 * (1 << _errorStreak.clamp(0, 5))).clamp(10, 300);
+      return Duration(seconds: seconds);
+    }
+    if (_inBackground) {
+      if (session.client.state == LinkState.online) {
+        return const Duration(seconds: 60);
+      }
+      return _idlePolls >= 4
+          ? const Duration(seconds: 30)
+          : const Duration(seconds: 15);
+    }
+    if (_idlePolls >= 24) return const Duration(seconds: 30);
+    if (_idlePolls >= 12) return const Duration(seconds: 15);
+    if (_idlePolls >= 6) return const Duration(seconds: 10);
+    return const Duration(seconds: 5);
+  }
+
+  void _scheduleNext() {
+    _timer?.cancel();
+    if (!_active || _closed || source == null || busy) return;
+    _timer = Timer(_nextInterval(), () => unawaited(check()));
   }
 
   Future<void> choose() async {
@@ -67,6 +101,9 @@ class DirectedFollower extends ChangeNotifier {
           : DirectedSource.selected(token, chosen['name']!);
       if (!identical(previous, next)) {
         _revision++;
+        _lastKnownModified = null;
+        _idlePolls = 0;
+        _errorStreak = 0;
         await session.log.setDirectedSource(next);
         source = next;
         lastCheck = null;
@@ -96,7 +133,10 @@ class DirectedFollower extends ChangeNotifier {
     final reader = SmbLogReader(location);
     try {
       await reader.read(0, 1);
-      if (_closed) return false;
+      if (_closed) {
+        await reader.close();
+        return false;
+      }
       final previous = source;
       final next = previous?.token == location.token
           ? previous!
@@ -104,6 +144,9 @@ class DirectedFollower extends ChangeNotifier {
       await _credentials.save(location);
       if (!identical(previous, next)) {
         _revision++;
+        _lastKnownModified = null;
+        _idlePolls = 0;
+        _errorStreak = 0;
         await session.log.setDirectedSource(next);
         source = next;
         lastCheck = null;
@@ -138,6 +181,9 @@ class DirectedFollower extends ChangeNotifier {
     try {
       await session.log.setDirectedSource(null);
       if (_closed) return;
+      _lastKnownModified = null;
+      _idlePolls = 0;
+      _errorStreak = 0;
       source = null;
       lastCheck = null;
       problem = null;
@@ -182,7 +228,36 @@ class DirectedFollower extends ChangeNotifier {
     _reading = true;
     // The first read and file rotations backfill quietly.
     var alert = current.caughtUp;
+    var sawNewBytes = false;
+    var hadProblem = problem != null;
     try {
+      if (current.caughtUp && current.offset > 0) {
+        final meta = await _stat(current.token);
+        if (!_current(revision)) return;
+        if (meta != null &&
+            meta.size == current.offset &&
+            meta.modified != null &&
+            meta.modified != 0 &&
+            meta.modified == _lastKnownModified) {
+          _idlePolls++;
+          _errorStreak = 0;
+          final now = DateTime.now();
+          final minuteChanged =
+              lastCheck == null ||
+              lastCheck!.hour != now.hour ||
+              lastCheck!.minute != now.minute;
+          lastCheck = now;
+          problem = null;
+          if (hadProblem || minuteChanged) notifyListeners();
+          return;
+        }
+        if (meta != null) {
+          _lastKnownModified = meta.modified;
+        }
+      }
+
+      if (_inBackground) onBackgroundWork?.call();
+
       for (var i = 0; i < 8 && _current(revision); i++) {
         final start = current!.offset - current.anchor.length;
         var bytes = await _read(current.token, start);
@@ -194,6 +269,7 @@ class DirectedFollower extends ChangeNotifier {
             )) {
           // The file was truncated or replaced. Reread from the beginning.
           alert = false;
+          _lastKnownModified = null;
           current = DirectedSource.selected(current.token, current.name);
           bytes = await _read(current.token, 0);
           if (!_current(revision)) return;
@@ -219,6 +295,7 @@ class DirectedFollower extends ChangeNotifier {
           break;
         }
 
+        sawNewBytes = true;
         await session.importDirected(
           Stream.value(Uint8List.sublistView(bytes, alreadyRead, end + 1)),
           alert: alert,
@@ -241,12 +318,29 @@ class DirectedFollower extends ChangeNotifier {
         if (bytes.length < _chunkSize) break;
       }
       if (_current(revision)) {
-        lastCheck = DateTime.now();
+        _errorStreak = 0;
+        if (sawNewBytes) {
+          _idlePolls = 0;
+          final meta = await _stat(current!.token);
+          if (!_current(revision)) return;
+          if (meta != null) {
+            _lastKnownModified = meta.modified;
+          }
+        } else {
+          _idlePolls++;
+        }
+        final now = DateTime.now();
+        final minuteChanged =
+            lastCheck == null ||
+            lastCheck!.hour != now.hour ||
+            lastCheck!.minute != now.minute;
+        lastCheck = now;
         problem = null;
-        notifyListeners();
+        if (sawNewBytes || hadProblem || minuteChanged) notifyListeners();
       }
     } catch (error) {
       if (_current(revision)) {
+        _errorStreak++;
         final message = error is FormatException
             ? error.message
             : error is SmbLogException
@@ -259,24 +353,51 @@ class DirectedFollower extends ChangeNotifier {
       }
     } finally {
       _reading = false;
+      if (_current(revision)) _scheduleNext();
     }
+  }
+
+  Future<({int size, int? modified})?> _stat(String token) async {
+    if (token.startsWith(SmbLocation.tokenPrefix)) {
+      final reader = await _smbReader(token);
+      return reader.stat();
+    }
+    try {
+      final data = await _native
+          .invokeMapMethod<String, Object?>('stat', {'token': token})
+          .timeout(const Duration(seconds: 5));
+      if (data == null) return null;
+      final size = (data['size'] as num?)?.toInt();
+      if (size == null) return null;
+      final modified = (data['modified'] as num?)?.toInt();
+      return (size: size, modified: modified);
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    } on TimeoutException {
+      return null;
+    }
+  }
+
+  Future<SmbLogReader> _smbReader(String token) async {
+    var reader = _smb;
+    if (reader == null) {
+      final location = await _credentials.load(token);
+      if (location == null) {
+        throw const FormatException(
+          'The network share login is missing. Link the share again.',
+        );
+      }
+      reader = _smb = SmbLogReader(location);
+    }
+    return reader;
   }
 
   Future<Uint8List> _read(String token, int offset) async {
     if (token.startsWith(SmbLocation.tokenPrefix)) {
-      var reader = _smb;
-      if (reader == null) {
-        final location = await _credentials.load(token);
-        if (location == null) {
-          throw const FormatException(
-            'The network share login is missing. Link the share again.',
-          );
-        }
-        reader = _smb = SmbLogReader(location);
-      }
-      return reader
-          .read(offset, _chunkSize)
-          .timeout(const Duration(seconds: 20));
+      final reader = await _smbReader(token);
+      return reader.read(offset, _chunkSize);
     }
     final data = await _native
         .invokeMethod<Uint8List>('read', {

@@ -97,14 +97,13 @@ class NewsFeed {
     return List.unmodifiable(result);
   }
 
-  static Future<List<Headline>> fetch(Uri source) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
-    try {
-      return await _fetch(client, source).timeout(const Duration(seconds: 15));
-    } finally {
-      client.close(force: true);
-    }
-  }
+  static HttpClient? _http;
+  static HttpClient get _client => _http ??= HttpClient()
+    ..connectionTimeout = const Duration(seconds: 8)
+    ..idleTimeout = const Duration(seconds: 15);
+
+  static Future<List<Headline>> fetch(Uri source) =>
+      _fetch(_client, source).timeout(const Duration(seconds: 15));
 
   static Future<List<Headline>> _fetch(HttpClient client, Uri source) async {
     var url = source;
@@ -133,6 +132,7 @@ class NewsFeed {
         continue;
       }
       if (response.statusCode != HttpStatus.ok) {
+        await response.drain<void>();
         throw HttpException('The feed returned HTTP ${response.statusCode}.');
       }
 

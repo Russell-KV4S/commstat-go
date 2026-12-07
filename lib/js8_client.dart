@@ -27,13 +27,14 @@ class Js8Client {
   Stream<LinkState> get states => _states.stream;
 
   Socket? _socket;
-  Timer? _retry;
+  Timer? _retry, _healthTimer;
   int _generation = 0, _failureCount = 0, _lastRequest = 0;
   LinkState _state = LinkState.offline;
   LinkState get state => _state;
   RigAddress? _address;
   String? error;
-  bool _transmitting = false;
+  bool _transmitting = false, _paused = false;
+  DateTime _lastActivity = DateTime.fromMillisecondsSinceEpoch(0);
 
   void connect(RigAddress address) {
     disconnect();
@@ -44,11 +45,52 @@ class Js8Client {
   void disconnect() {
     _generation++;
     _retry?.cancel();
+    _healthTimer?.cancel();
     _socket?.destroy();
     _socket = null;
     error = null;
     _failureCount = 0;
     _change(LinkState.offline);
+  }
+
+  void setPaused(bool paused) {
+    if (_paused == paused) return;
+    _paused = paused;
+    if (paused) {
+      _retry?.cancel();
+      _healthTimer?.cancel();
+      return;
+    }
+    if (_state == LinkState.retrying && _address != null) {
+      _retry?.cancel();
+      _failureCount = 0;
+      unawaited(_open(_address!, _generation));
+    } else if (_state == LinkState.online) {
+      _startHealthCheck(_generation);
+      unawaited(checkHealth());
+    }
+  }
+
+  void _startHealthCheck(int generation) {
+    _healthTimer?.cancel();
+    if (_paused) return;
+    _healthTimer = Timer.periodic(const Duration(minutes: 2), (_) {
+      if (_paused || generation != _generation || _state != LinkState.online) {
+        return;
+      }
+      if (DateTime.now().difference(_lastActivity) >=
+          const Duration(minutes: 2)) {
+        unawaited(stationCallsign().catchError((Object _) => ''));
+      }
+    });
+  }
+
+  Future<void> checkHealth() async {
+    if (_state != LinkState.online) return;
+    if (DateTime.now().difference(_lastActivity) >
+        const Duration(seconds: 30)) {
+      await stationCallsign().catchError((Object _) => '');
+    }
   }
 
   void _change(LinkState next) {
@@ -70,7 +112,9 @@ class Js8Client {
       }
       _socket = socket;
       error = null;
+      _lastActivity = DateTime.now();
       _change(LinkState.online);
+      _startHealthCheck(generation);
       socket
           .cast<List<int>>()
           .transform(const Utf8Decoder(allowMalformed: true))
@@ -82,6 +126,7 @@ class Js8Client {
                 final packet = jsonDecode(line);
                 if (packet is Map<String, dynamic>) {
                   _failureCount = 0;
+                  _lastActivity = DateTime.now();
                   _packets.add(packet);
                 }
               } on FormatException {
@@ -107,12 +152,15 @@ class Js8Client {
 
   void _lost(int generation, Object reason) {
     if (generation != _generation) return;
+    _healthTimer?.cancel();
+    _retry?.cancel();
     _socket?.destroy();
     _socket = null;
     error = reason.toString();
     _change(LinkState.retrying);
-    final exponent = _failureCount.clamp(0, 4);
+    final exponent = _failureCount.clamp(0, 6);
     _failureCount++;
+    if (_paused) return;
     _retry = Timer(
       firstRetry * (1 << exponent),
       () => unawaited(_open(_address!, generation)),
@@ -174,11 +222,17 @@ class Js8Client {
         reply.complete(const {});
       }
     });
+    final generation = _generation;
     try {
       await _write(socket, request, id);
       final value = await reply.future.timeout(
         requestTimeout,
-        onTimeout: () => throw StateError('JS8Call did not reply to $request.'),
+        onTimeout: () {
+          if (identical(socket, _socket) && generation == _generation) {
+            _lost(generation, 'JS8Call did not reply to $request.');
+          }
+          throw StateError('JS8Call did not reply to $request.');
+        },
       );
       if (!identical(socket, _socket)) {
         throw StateError('The connection to JS8Call was lost.');

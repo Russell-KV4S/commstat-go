@@ -43,24 +43,18 @@ class BackboneBatch {
     final records = <BackboneRecord>[];
     var stream = BackboneStream.data;
     var recognized = false;
-    var messageLines = false;
     for (final raw in contents.split('\n')) {
       final line = raw.trim();
       if (line == 'MESSAGES::') {
         stream = BackboneStream.messages;
-        messageLines = false;
         recognized = true;
         continue;
       }
-      if (line.isEmpty) {
-        if (messageLines) stream = BackboneStream.data;
-        continue;
-      }
+      if (line.isEmpty) continue;
       final row = _row.firstMatch(line);
       if (row == null) continue;
       final id = int.tryParse(row[1]!);
       if (id == null || id <= 0) continue;
-      if (stream == BackboneStream.messages) messageLines = true;
       final payload = row[2]!;
       if (_deletion.hasMatch(payload) || payload.startsWith('::DELIVERED::')) {
         // Desktop administrative records advance the feed without altering local history.
@@ -90,7 +84,12 @@ class BackboneBatch {
 }
 
 class BackboneClient {
-  const BackboneClient();
+  BackboneClient();
+
+  HttpClient? _http;
+  HttpClient get _client => _http ??= HttpClient()
+    ..connectionTimeout = const Duration(seconds: 8)
+    ..idleTimeout = const Duration(seconds: 15);
 
   static final _heartbeat = Uri.https('commstat.app', '/heartbeat-808585.php');
   static final _datafeed = Uri.https('commstat.app', '/datafeed-808585.php');
@@ -140,47 +139,49 @@ class BackboneClient {
   }
 
   Future<String> _request(Uri url, {Map<String, String>? fields}) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
-    try {
-      return await (() async {
-        final request = await (fields == null
-            ? client.getUrl(url)
-            : client.postUrl(url));
-        request.followRedirects = false;
-        request.headers.set(HttpHeaders.acceptHeader, 'text/plain');
-        request.headers.set(HttpHeaders.userAgentHeader, 'CommStat Go/0.9.5');
-        if (fields != null) {
-          final payload = utf8.encode(
-            fields.entries
-                .map(
-                  (entry) =>
-                      '${Uri.encodeQueryComponent(entry.key)}=${Uri.encodeQueryComponent(entry.value)}',
-                )
-                .join('&'),
-          );
-          request.headers.contentType = ContentType(
-            'application',
-            'x-www-form-urlencoded',
-            charset: 'utf-8',
-          );
-          request.contentLength = payload.length;
-          request.add(payload);
+    final client = _client;
+    return (() async {
+      final request = await (fields == null
+          ? client.getUrl(url)
+          : client.postUrl(url));
+      request.followRedirects = false;
+      request.headers.set(HttpHeaders.acceptHeader, 'text/plain');
+      request.headers.set(HttpHeaders.userAgentHeader, 'CommStat Go/0.9.6');
+      if (fields != null) {
+        final payload = utf8.encode(
+          fields.entries
+              .map(
+                (entry) =>
+                    '${Uri.encodeQueryComponent(entry.key)}=${Uri.encodeQueryComponent(entry.value)}',
+              )
+              .join('&'),
+        );
+        request.headers.contentType = ContentType(
+          'application',
+          'x-www-form-urlencoded',
+          charset: 'utf-8',
+        );
+        request.contentLength = payload.length;
+        request.add(payload);
+      }
+      final response = await request.close();
+      if (response.statusCode != HttpStatus.ok) {
+        await response.drain<void>();
+        throw HttpException('Backbone returned HTTP ${response.statusCode}.');
+      }
+      final bytes = BytesBuilder(copy: false);
+      await for (final block in response) {
+        if (bytes.length + block.length > 4 * 1024 * 1024) {
+          throw const FormatException('Backbone reply exceeds 4 MB.');
         }
-        final response = await request.close();
-        if (response.statusCode != HttpStatus.ok) {
-          throw HttpException('Backbone returned HTTP ${response.statusCode}.');
-        }
-        final bytes = BytesBuilder(copy: false);
-        await for (final block in response) {
-          if (bytes.length + block.length > 4 * 1024 * 1024) {
-            throw const FormatException('Backbone reply exceeds 4 MB.');
-          }
-          bytes.add(block);
-        }
-        return utf8.decode(bytes.takeBytes());
-      })().timeout(const Duration(seconds: 20));
-    } finally {
-      client.close(force: true);
-    }
+        bytes.add(block);
+      }
+      return utf8.decode(bytes.takeBytes());
+    })().timeout(const Duration(seconds: 20));
+  }
+
+  void close() {
+    _http?.close(force: true);
+    _http = null;
   }
 }

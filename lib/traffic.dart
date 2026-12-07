@@ -114,6 +114,7 @@ class TrafficEntry {
   static final _bulletin = RegExp(r'^(?:BULLETIN|BUL)(?:\b|:)');
   static final _marquee = RegExp(r'^MARQUEE(?:\b|:)');
   static final _mail = RegExp(r'^MSG\s', caseSensitive: false);
+  static final _structuredMail = RegExp(r'^MSG\s+,', caseSensitive: false);
 
   static TrafficEntry? fromPacket(
     Map<String, dynamic> packet,
@@ -174,8 +175,14 @@ class TrafficEntry {
         (field('GRID').isNotEmpty ? field('GRID') : gridInMessage ?? '')
             .toUpperCase();
     final grid = gridPattern.hasMatch(suppliedGrid) ? suppliedGrid : '';
-    final message = body.toUpperCase().replaceFirst(RegExp(r'^MSG\s+'), '');
+    final upper = body.toUpperCase();
+    final message = upper.replaceFirst(RegExp(r'^MSG\s+'), '');
     final kind = switch (message) {
+      _
+          when _structuredMail.hasMatch(body.trim()) &&
+              !body.contains('{%%}') &&
+              !body.contains('{%%3}') =>
+        TrafficKind.message,
       _ when StatRep.decode(body) != null => TrafficKind.report,
       _ when message == 'CS?' || message.startsWith('CS? ') =>
         TrafficKind.command,
@@ -188,11 +195,11 @@ class TrafficEntry {
       _
           when (target == '@HB' && cmd != 'HEARTBEAT SNR') ||
               cmd == 'HEARTBEAT' ||
-              message == 'HEARTBEAT' ||
-              message.startsWith('HEARTBEAT ') &&
-                  !message.startsWith('HEARTBEAT SNR') =>
+              upper == 'HEARTBEAT' ||
+              (upper.startsWith('HEARTBEAT ') &&
+                  !upper.startsWith('HEARTBEAT SNR')) =>
         TrafficKind.heartbeat,
-      _ when _checkIn.hasMatch(message) => TrafficKind.checkIn,
+      _ when _checkIn.hasMatch(upper) => TrafficKind.checkIn,
       _ when _mail.hasMatch(body.trim()) => TrafficKind.message,
       _ => TrafficKind.directed,
     };

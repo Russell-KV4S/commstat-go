@@ -76,4 +76,10 @@ void main() {
     );
     expect(inspiration.$3, contains('LORD our God'));
   });
+
+  test('BrevityData.load returns the cached instance', () async {
+    final a = await BrevityData.load('1');
+    final b = await BrevityData.load('1');
+    expect(identical(a, b), isTrue);
+  });
 }

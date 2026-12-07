@@ -58,14 +58,14 @@ class _CommStatGoState extends State<CommStatGo> {
       final choice = _themes.choice;
       final follows = choice == AppThemeChoice.system;
       final colors = _themes.overridesFor(choice);
-      final fixed = buildTheme(choice, Brightness.light, colors);
+      final fixed = follows ? null : buildTheme(choice, Brightness.light, colors);
       return MaterialApp(
         title: 'CommStat Go',
         debugShowCheckedModeBanner: false,
-        theme: follows ? buildTheme(choice, Brightness.light, colors) : fixed,
+        theme: follows ? buildTheme(choice, Brightness.light, colors) : fixed!,
         darkTheme: follows
             ? buildTheme(choice, Brightness.dark, colors)
-            : fixed,
+            : fixed!,
         themeMode: follows ? ThemeMode.system : ThemeMode.light,
         home: FieldScreen(themes: _themes),
       );
@@ -111,7 +111,9 @@ class _FieldScreenState extends State<FieldScreen> {
   var _page = 0;
   var _limit = 50;
   bool _importing = false;
+  bool _visible = true, _uiDirty = false, _mailVisited = false, _mapVisited = false;
   int _unreadMail = 0;
+  String _lastCallsign = '';
 
   TrafficKind? get _activeFilter => _page == 1 ? TrafficKind.report : _filter;
 
@@ -120,12 +122,19 @@ class _FieldScreenState extends State<FieldScreen> {
     super.initState();
     _entries = _read();
     DisplayPrefs.hideSnr.addListener(_snrChanged);
+    _session.onBackgroundWork = _background.pulseWakeLock;
+    _directed.onBackgroundWork = _background.pulseWakeLock;
+    _session.addListener(_sessionChanged);
     unawaited(_loadGroups());
     _updates = _session.changes.listen((_) {
+      if (!_visible) {
+        _uiDirty = true;
+        return;
+      }
       _refreshTimer ??= Timer(const Duration(milliseconds: 220), () {
         _refreshTimer = null;
         if (mounted) {
-          _refresh();
+          if (_page < 2) _refresh();
           unawaited(_refreshMail());
         }
       });
@@ -138,12 +147,7 @@ class _FieldScreenState extends State<FieldScreen> {
         }
       },
     );
-    _background.addListener(
-      () => _syncActive(
-        WidgetsBinding.instance.lifecycleState == null ||
-            WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
-      ),
-    );
+    _background.addListener(_backgroundChanged);
     final state = WidgetsBinding.instance.lifecycleState;
     _syncActive(state == null || state == AppLifecycleState.resumed);
     unawaited(_background.restore());
@@ -152,10 +156,44 @@ class _FieldScreenState extends State<FieldScreen> {
     unawaited(_headlines.initialize());
   }
 
+  void _backgroundChanged() => _syncActive(
+    WidgetsBinding.instance.lifecycleState == null ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
+  );
+
+  void _sessionChanged() {
+    final callsign = _session.effectiveCallsign;
+    if (callsign != _lastCallsign) {
+      _lastCallsign = callsign;
+      if (_visible) {
+        unawaited(_refreshMail());
+      } else {
+        _uiDirty = true;
+      }
+    }
+  }
+
   /// The log follower runs while the app is visible, or always when
   /// background operation keeps the app alive.
-  void _syncActive(bool visible) =>
-      _directed.setActive(visible || _background.enabled);
+  void _syncActive(bool visible) {
+    final visibilityChanged = _visible != visible;
+    _visible = visible;
+    _directed.setMode(
+      active: visible || _background.enabled,
+      inBackground: !visible && _background.enabled,
+    );
+    _session.setLifecycle(
+      visible: visible,
+      backgroundEnabled: _background.enabled,
+    );
+    _headlines.setVisible(visible);
+    if (visible && _uiDirty) {
+      _uiDirty = false;
+      if (_page < 2) _refresh();
+      unawaited(_refreshMail());
+    }
+    if (visibilityChanged && mounted) setState(() {});
+  }
 
   Future<void> _refreshMail() async {
     try {
@@ -279,6 +317,8 @@ class _FieldScreenState extends State<FieldScreen> {
   @override
   void dispose() {
     DisplayPrefs.hideSnr.removeListener(_snrChanged);
+    _session.removeListener(_sessionChanged);
+    _background.removeListener(_backgroundChanged);
     _refreshTimer?.cancel();
     unawaited(_updates.cancel());
     _searchField.dispose();
@@ -575,7 +615,11 @@ class _FieldScreenState extends State<FieldScreen> {
                       child: Text(error, style: TextStyle(color: scheme.error)),
                     ),
                   if (_page == 0) ...[
-                    NewsBanner(news: _headlines, onTap: _openNews),
+                    NewsBanner(
+                      news: _headlines,
+                      visible: _visible && _page == 0,
+                      onTap: _openNews,
+                    ),
                     SizedBox(
                       height: 52,
                       child: ListView(
@@ -615,20 +659,31 @@ class _FieldScreenState extends State<FieldScreen> {
                     ),
                   ],
                   Expanded(
-                    child: _page == 3
-                        ? StationMap(
+                    child: IndexedStack(
+                      index: _page < 2 ? 0 : _page - 1,
+                      children: [
+                        _logView(),
+                        if (_mailVisited)
+                          MailboxScreen(
+                            session: _session,
+                            embedded: true,
+                            active: _visible && _page == 2,
+                            onRead: _refreshMail,
+                          )
+                        else
+                          const SizedBox.shrink(),
+                        if (_mapVisited)
+                          StationMap(
                             log: _session.log,
                             changes: _session.changes,
                             me: _session.effectiveCallsign,
+                            active: _visible && _page == 3,
                             onMessage: (callsign) => _messageTo(callsign),
                           )
-                        : _page == 2
-                        ? MailboxScreen(
-                            session: _session,
-                            embedded: true,
-                            onRead: _refreshMail,
-                          )
-                        : _logView(),
+                        else
+                          const SizedBox.shrink(),
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -652,7 +707,13 @@ class _FieldScreenState extends State<FieldScreen> {
           selectedIndex: _page,
           onDestinationSelected: (page) {
             _page = page;
-            _refresh(reset: true);
+            if (page == 2) _mailVisited = true;
+            if (page == 3) _mapVisited = true;
+            if (page < 2) {
+              _refresh(reset: true);
+            } else {
+              setState(() {});
+            }
           },
           destinations: [
             const NavigationDestination(

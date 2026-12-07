@@ -38,12 +38,21 @@ class BrevityData {
   final Map<String, dynamic> _json;
 
   static final _letter = RegExp(r'^[A-Z]$');
+  static final _cache = <String, Future<BrevityData>>{};
 
-  static Future<BrevityData> load(String id) async => BrevityData(
-    id,
-    jsonDecode(await rootBundle.loadString('assets/brevity/$id.json'))
-        as Map<String, dynamic>,
-  );
+  static Future<BrevityData> load(String id) =>
+      _cache.putIfAbsent(id, () async {
+        try {
+          return BrevityData(
+            id,
+            jsonDecode(await rootBundle.loadString('assets/brevity/$id.json'))
+                as Map<String, dynamic>,
+          );
+        } catch (_) {
+          _cache.remove(id);
+          rethrow;
+        }
+      });
 
   String get title => brevityLists[id] ?? 'List $id';
   bool get social => _json['summary_style'] == 'social';

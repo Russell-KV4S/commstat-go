@@ -19,13 +19,23 @@ class MainActivity : FlutterActivity() {
     private val directedFile by lazy { DirectedFileAccess(this) }
     private val permissionsRequestCode = 410
     private var permissionReply: MethodChannel.Result? = null
+    private var backgroundChannel: MethodChannel? = null
+    private val createdChannels = mutableSetOf<String>()
     private val notificationManager get() = getSystemService(NotificationManager::class.java)
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.commstatgo/directed_log")
             .setMethodCallHandler(directedFile::handle)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.commstatgo/background")
+        val bgChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.commstatgo/background")
+        backgroundChannel = bgChannel
+        KeepAliveService.onExitRequested = {
+            if (!isDestroyed) {
+                bgChannel.invokeMethod("stopped", null)
+                finishAndRemoveTask()
+            }
+        }
+        bgChannel
             .setMethodCallHandler { call, reply ->
                 when (call.method) {
                     "state" -> reply.success(
@@ -43,7 +53,11 @@ class MainActivity : FlutterActivity() {
                             try {
                                 val intent = Intent(this, KeepAliveService::class.java)
                                 if (enabled) {
-                                    startForegroundService(intent)
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                        startForegroundService(intent)
+                                    } else {
+                                        startService(intent)
+                                    }
                                 } else {
                                     stopService(intent)
                                 }
@@ -53,6 +67,10 @@ class MainActivity : FlutterActivity() {
                                 reply.error("service_unavailable", "Android did not allow background operation.", null)
                             }
                         }
+                    }
+                    "pulseWakeLock" -> {
+                        KeepAliveService.pulseWakeLock(this)
+                        reply.success(null)
                     }
                     "batterySettings" -> {
                         try {
@@ -116,6 +134,9 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        KeepAliveService.onExitRequested = null
+        KeepAliveService.releasePulseLock()
+        backgroundChannel = null
         directedFile.close()
         super.onDestroy()
     }
@@ -135,7 +156,9 @@ class MainActivity : FlutterActivity() {
         }
         val openApp = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE)
         val builder = if (Build.VERSION.SDK_INT >= 26) {
-            manager.createNotificationChannel(NotificationChannel(category, channelName, NotificationManager.IMPORTANCE_HIGH))
+            if (createdChannels.add(category)) {
+                manager.createNotificationChannel(NotificationChannel(category, channelName, NotificationManager.IMPORTANCE_HIGH))
+            }
             Notification.Builder(this, category)
         } else {
             @Suppress("DEPRECATION")

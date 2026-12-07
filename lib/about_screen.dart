@@ -4,7 +4,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'support_card.dart';
 
 /// What the app is, who made it, and which version is running.
-class AboutScreen extends StatelessWidget {
+class AboutScreen extends StatefulWidget {
   const AboutScreen({super.key, this.version});
 
   /// Replaces the installed version in tests.
@@ -13,6 +13,22 @@ class AboutScreen extends StatelessWidget {
   static Future<String> installedVersion() async {
     final info = await PackageInfo.fromPlatform();
     return 'Version ${info.version} (build ${info.buildNumber})';
+  }
+
+  @override
+  State<AboutScreen> createState() => _AboutScreenState();
+}
+
+class _AboutScreenState extends State<AboutScreen> {
+  late Future<String> _version =
+      widget.version ?? AboutScreen.installedVersion();
+
+  @override
+  void didUpdateWidget(AboutScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.version != oldWidget.version) {
+      _version = widget.version ?? AboutScreen.installedVersion();
+    }
   }
 
   @override
@@ -51,7 +67,7 @@ class AboutScreen extends StatelessWidget {
             style: theme.textTheme.headlineMedium,
           ),
           FutureBuilder<String>(
-            future: version ?? installedVersion(),
+            future: _version,
             builder: (context, snapshot) => Text(
               snapshot.data ?? 'Version …',
               key: const Key('about-version'),

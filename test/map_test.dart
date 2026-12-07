@@ -51,4 +51,19 @@ void main() {
       isFalse,
     );
   });
+
+  test('tileFolderId is deterministic across calls', () {
+    expect(tileFolderId(publicTileUrl), tileFolderId(publicTileUrl));
+    expect(tileFolderId(publicTileUrl), hasLength(16));
+    expect(
+      tileFolderId(publicTileUrl),
+      isNot(tileFolderId('https://tiles.example.org/{z}/{x}/{y}.png')),
+    );
+  });
+
+  test('antimeridian bounds wrap across 180 degrees', () {
+    final bounds = LatLngBounds(const LatLng(10, 170), const LatLng(20, -170));
+    expect(tileCount(bounds, 3, 3), tilesIn(bounds, 3).length);
+    expect(tileCount(bounds, 3, 3), greaterThan(0));
+  });
 }

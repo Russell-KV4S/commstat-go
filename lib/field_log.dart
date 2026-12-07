@@ -28,6 +28,12 @@ class FieldLog {
       return await openDatabase(
         '${await getDatabasesPath()}/commstat_go.db',
         version: 6,
+        onConfigure: (db) async {
+          try {
+            await db.rawQuery('PRAGMA journal_mode=WAL');
+            await db.rawQuery('PRAGMA synchronous=NORMAL');
+          } catch (_) {}
+        },
         onCreate: (db, _) async {
           await db.execute('''
             CREATE TABLE traffic (
@@ -68,6 +74,15 @@ class FieldLog {
     } catch (_) {
       _opening = null;
       rethrow;
+    }
+  }
+
+  Future<void> close() async {
+    final opening = _opening;
+    _opening = null;
+    if (opening != null) {
+      final db = await opening;
+      await db.close();
     }
   }
 
@@ -150,6 +165,27 @@ class FieldLog {
       "INSERT INTO mail_read(traffic_id) SELECT id FROM traffic WHERE kind = 'message'",
     );
   }
+
+  Future<int> unreadMailCount(String callsign) async {
+    final trimmed = callsign.trim();
+    if (trimmed.isEmpty) return 0;
+    final base = trimmed.split('/').first.toUpperCase();
+    final rows = await (await _database).rawQuery(
+      '''
+      SELECT COUNT(*) AS count FROM traffic t
+      LEFT JOIN mail_read r ON r.traffic_id = t.id
+      WHERE t.kind = ? AND r.traffic_id IS NULL
+        AND NOT t.target LIKE '@%'
+        AND UPPER(CASE WHEN INSTR(t.sender, '/') > 0 THEN SUBSTR(t.sender, 1, INSTR(t.sender, '/') - 1) ELSE t.sender END) != ?
+        AND UPPER(CASE WHEN INSTR(t.target, '/') > 0 THEN SUBSTR(t.target, 1, INSTR(t.target, '/') - 1) ELSE t.target END) = ?
+      ''',
+      [TrafficKind.message.name, base, base],
+    );
+    return Sqflite.firstIntValue(rows) ?? 0;
+  }
+
+  Future<void> deleteRow(int id) async =>
+      (await _database).delete('traffic', where: 'id = ?', whereArgs: [id]);
 
   /// Messages with their row ids, newest first.
   Future<List<(int, TrafficEntry)>> mailbox({required int limit}) async {
@@ -390,24 +426,33 @@ class FieldLog {
     return id;
   }
 
-  Future<void> markPublished(int id, int serverId) async =>
-      (await _database).transaction((transaction) async {
-        await transaction.update(
-          'traffic',
-          {'direction': Direction.published.name},
-          where: 'id = ?',
-          whereArgs: [id],
-        );
-        await _link(transaction, TrafficSource.backbone, 'data:$serverId', id);
-        final rows = await transaction.query(
-          'traffic',
-          where: 'id = ?',
-          whereArgs: [id],
-        );
-        if (rows.isNotEmpty) {
-          await _observe(transaction, TrafficEntry.fromRow(rows.single));
-        }
-      });
+  Future<void> markPublished(
+    int id,
+    int serverId, {
+    BackboneStream? stream,
+  }) async => (await _database).transaction((transaction) async {
+    await transaction.update(
+      'traffic',
+      {'direction': Direction.published.name},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    final rows = await transaction.query(
+      'traffic',
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    final resolved =
+        stream ??
+        (rows.isNotEmpty &&
+                rows.single['kind'] == TrafficKind.message.name
+            ? BackboneStream.messages
+            : BackboneStream.data);
+    await _link(transaction, TrafficSource.backbone, '${resolved.name}:$serverId', id);
+    if (rows.isNotEmpty) {
+      await _observe(transaction, TrafficEntry.fromRow(rows.single));
+    }
+  });
 
   Future<void> _backfillStations(DatabaseExecutor db) async {
     final stations = <String, StationPin>{};

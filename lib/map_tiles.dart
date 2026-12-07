@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -65,6 +66,17 @@ class MapSettings extends ChangeNotifier {
   }
 }
 
+/// Deterministic folder name for [template] across Dart versions.
+String tileFolderId(String template) {
+  var hash = BigInt.parse('cbf29ce484222325', radix: 16);
+  final prime = BigInt.parse('100000001b3', radix: 16);
+  final mask = BigInt.parse('ffffffffffffffff', radix: 16);
+  for (final unit in utf8.encode(template)) {
+    hash = ((hash ^ BigInt.from(unit)) * prime) & mask;
+  }
+  return hash.toRadixString(16).padLeft(16, '0');
+}
+
 /// Tiles kept on disk, one folder per provider, so viewed or downloaded areas
 /// work without a connection.
 class TileCache {
@@ -72,16 +84,16 @@ class TileCache {
 
   final Directory root;
   static TileCache? _instance;
+  int _writeSeq = 0;
+  bool _pruned = false;
+  int _writesSincePrune = 0;
 
   static Future<TileCache> open() async => _instance ??= TileCache._(
     Directory('${(await getApplicationSupportDirectory()).path}/map_tiles'),
   );
 
-  static String _folder(String template) =>
-      Uri.encodeComponent(template).hashCode.toUnsigned(32).toRadixString(16);
-
   File fileFor(String template, int z, int x, int y) =>
-      File('${root.path}/${_folder(template)}/$z/${x}_$y.tile');
+      File('${root.path}/${tileFolderId(template)}/$z/${x}_$y.tile');
 
   Future<Uint8List?> read(String template, int z, int x, int y) async {
     final file = fileFor(template, z, x, y);
@@ -101,9 +113,24 @@ class TileCache {
   ) async {
     final file = fileFor(template, z, x, y);
     await file.parent.create(recursive: true);
-    final temp = File('${file.path}.part');
-    await temp.writeAsBytes(bytes, flush: true);
-    await temp.rename(file.path);
+    final temp = File('${file.path}.${_writeSeq++}.part');
+    try {
+      await temp.writeAsBytes(bytes, flush: true);
+      await temp.rename(file.path);
+      _writesSincePrune++;
+    } catch (_) {
+      try {
+        await temp.delete();
+      } catch (_) {}
+      rethrow;
+    }
+  }
+
+  Future<void> pruneIfNeeded(int maxBytes) async {
+    if (_pruned && _writesSincePrune < 200) return;
+    _pruned = true;
+    _writesSincePrune = 0;
+    await prune(maxBytes);
   }
 
   Future<int> sizeBytes() async {
@@ -144,31 +171,41 @@ class TileCache {
   }
 }
 
-Future<Uint8List> fetchTile(String template, int z, int x, int y) async {
+HttpClient? _tileHttpClient;
+HttpClient get _tileClient => _tileHttpClient ??= HttpClient()
+  ..connectionTimeout = const Duration(seconds: 8)
+  ..idleTimeout = const Duration(seconds: 15)
+  ..maxConnectionsPerHost = 4;
+
+final _inFlightTiles = <String, Future<Uint8List>>{};
+
+Future<Uint8List> fetchTile(String template, int z, int x, int y) {
   final url = template
       .replaceAll('{z}', '$z')
       .replaceAll('{x}', '$x')
       .replaceAll('{y}', '$y');
-  final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
-  try {
-    final request = await client.getUrl(Uri.parse(url));
-    request.headers.set(HttpHeaders.userAgentHeader, _userAgent);
-    final response = await request.close().timeout(const Duration(seconds: 15));
-    if (response.statusCode != HttpStatus.ok) {
-      await response.drain<void>();
-      throw HttpException('Tile server returned ${response.statusCode}.');
-    }
-    final bytes = BytesBuilder(copy: false);
-    await for (final block in response.timeout(const Duration(seconds: 15))) {
-      if (bytes.length + block.length > 2 * 1024 * 1024) {
-        throw const HttpException('Tile too large.');
+  return _inFlightTiles.putIfAbsent(url, () async {
+    try {
+      final request = await _tileClient.getUrl(Uri.parse(url));
+      request.headers.set(HttpHeaders.userAgentHeader, _userAgent);
+      final response =
+          await request.close().timeout(const Duration(seconds: 15));
+      if (response.statusCode != HttpStatus.ok) {
+        await response.drain<void>();
+        throw HttpException('Tile server returned ${response.statusCode}.');
       }
-      bytes.add(block);
+      final bytes = BytesBuilder(copy: false);
+      await for (final block in response.timeout(const Duration(seconds: 15))) {
+        if (bytes.length + block.length > 2 * 1024 * 1024) {
+          throw const HttpException('Tile too large.');
+        }
+        bytes.add(block);
+      }
+      return bytes.takeBytes();
+    } finally {
+      _inFlightTiles.remove(url);
     }
-    return bytes.takeBytes();
-  } finally {
-    client.close(force: true);
-  }
+  });
 }
 
 class _TileKey {
@@ -258,7 +295,13 @@ int tileY(double lat, int z) {
 Iterable<(int, int)> tilesIn(LatLngBounds bounds, int z) sync* {
   final x0 = tileX(bounds.west, z), x1 = tileX(bounds.east, z);
   final y0 = tileY(bounds.north, z), y1 = tileY(bounds.south, z);
-  for (var x = x0; x <= x1; x++) {
+  final xs = x0 <= x1
+      ? [for (var x = x0; x <= x1; x++) x]
+      : [
+          for (var x = x0; x < (1 << z); x++) x,
+          for (var x = 0; x <= x1; x++) x,
+        ];
+  for (final x in xs) {
     for (var y = y0; y <= y1; y++) {
       yield (x, y);
     }
@@ -268,9 +311,10 @@ Iterable<(int, int)> tilesIn(LatLngBounds bounds, int z) sync* {
 int tileCount(LatLngBounds bounds, int minZoom, int maxZoom) {
   var total = 0;
   for (var z = minZoom; z <= maxZoom; z++) {
-    final x = tileX(bounds.east, z) - tileX(bounds.west, z) + 1;
-    final y = tileY(bounds.south, z) - tileY(bounds.north, z) + 1;
-    total += x * y;
+    final x0 = tileX(bounds.west, z), x1 = tileX(bounds.east, z);
+    final xCount = x0 <= x1 ? x1 - x0 + 1 : ((1 << z) - x0) + (x1 + 1);
+    final yCount = tileY(bounds.south, z) - tileY(bounds.north, z) + 1;
+    total += xCount * yCount;
   }
   return total;
 }

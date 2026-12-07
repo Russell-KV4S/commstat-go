@@ -22,7 +22,7 @@ class FieldAlerts {
   }) async {
     if (entry.direction != Direction.received) return false;
     if (DateTime.now().toUtc().difference(entry.time).abs() >
-        const Duration(minutes: 5)) {
+        const Duration(minutes: 30)) {
       return false;
     }
     if (operator.isNotEmpty && _mentions(entry.sender, operator)) return false;

@@ -10,9 +10,7 @@ flutter pub get
 flutter run
 ```
 
-Enable the TCP API in JS8Call on the station computer. In CommStat Go, open **Connection settings** and enter the station's IP address or hostname and TCP port, typically 2442. The same connection screen works over a local network, a field hotspot, or Tailscale. An Android emulator can reach a server on its host at `10.0.2.2`. On iOS, grant local network access when prompted.
-
-While connected, **Connection settings → Station speed** shows the JS8Call speed and changes it to Slow, Normal, Fast, Turbo, or Ultra. The change applies to the station. CommStat Go asks you to clear any queued transmit text first, then reads the speed back to confirm. A station may not offer every speed.
+Enable the TCP API in JS8Call on the station computer. In CommStat Go, open **JS8Call connection** and enter the station's IP address or hostname and TCP port, typically 2442. The same connection screen works over a local network, a field hotspot, or Tailscale. An Android emulator can reach a server on its host at `10.0.2.2`. On iOS, grant local network access when prompted.
 
 ## Follow the JS8Call log
 

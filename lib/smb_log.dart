@@ -120,21 +120,51 @@ class SmbLogReader {
         password: location.password,
       );
 
-  /// Returns up to [limit] bytes starting at [offset]. Empty at or past the end.
-  Future<Uint8List> read(int offset, int limit) async {
+  /// Returns metadata for the file, or null if the file does not exist.
+  Future<({int size, int? modified})?> stat({
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
     try {
-      final connection = _connection ??= await connector(location);
-      final file = await connection.file(location.path);
-      if (!file.isExists) {
-        throw const SmbLogException('The file was not found on the share.');
-      }
-      if (offset >= file.size) return Uint8List(0);
-      final end = offset + limit < file.size ? offset + limit : file.size;
-      final builder = BytesBuilder(copy: false);
-      await for (final chunk in await connection.openRead(file, offset, end)) {
-        builder.add(chunk);
-      }
-      return builder.takeBytes();
+      return await (() async {
+        final connection = _connection ??= await connector(location);
+        final file = await connection.file(location.path);
+        if (!file.isExists) return null;
+        return (
+          size: file.size,
+          modified: file.lastModified == 0 ? null : file.lastModified,
+        );
+      })().timeout(timeout);
+    } catch (error) {
+      await close();
+      throw SmbLogException(_describe(error, location.host));
+    }
+  }
+
+  /// Returns up to [limit] bytes starting at [offset]. Empty at or past the end.
+  Future<Uint8List> read(
+    int offset,
+    int limit, {
+    Duration timeout = const Duration(seconds: 20),
+  }) async {
+    try {
+      return await (() async {
+        final connection = _connection ??= await connector(location);
+        final file = await connection.file(location.path);
+        if (!file.isExists) {
+          throw const SmbLogException('The file was not found on the share.');
+        }
+        if (offset >= file.size) return Uint8List(0);
+        final end = offset + limit < file.size ? offset + limit : file.size;
+        final builder = BytesBuilder(copy: false);
+        await for (final chunk in await connection.openRead(
+          file,
+          offset,
+          end,
+        )) {
+          builder.add(chunk);
+        }
+        return builder.takeBytes();
+      })().timeout(timeout);
     } on SmbLogException {
       rethrow;
     } catch (error) {

@@ -4,20 +4,46 @@ package com.example.commstat_go
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.io.FileInputStream
 import java.io.IOException
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 internal class DirectedFileAccess(private val activity: Activity) {
     private val reader = Executors.newSingleThreadExecutor()
     private var picker: MethodChannel.Result? = null
+    @Volatile
+    private var closed = false
     private val resolver get() = activity.contentResolver
 
     fun handle(call: MethodCall, reply: MethodChannel.Result) {
         when (call.method) {
             "choose" -> choose(reply)
+            "stat" -> {
+                val token = call.argument<String>("token")
+                if (token == null || closed) {
+                    reply.success(null)
+                    return
+                }
+                try {
+                    reader.execute {
+                        val stats = try {
+                            stat(Uri.parse(token))
+                        } catch (_: Exception) {
+                            null
+                        }
+                        if (!closed && !activity.isDestroyed) {
+                            activity.runOnUiThread { reply.success(stats) }
+                        }
+                    }
+                } catch (_: RejectedExecutionException) {
+                    reply.success(null)
+                }
+            }
             "read" -> {
                 val token = call.argument<String>("token")
                 val offset = call.argument<Number>("offset")?.toLong() ?: -1L
@@ -26,13 +52,25 @@ internal class DirectedFileAccess(private val activity: Activity) {
                     reply.error("invalid_log_request", "Invalid log read request.", null)
                     return
                 }
-                reader.execute {
-                    try {
-                        val bytes = read(Uri.parse(token), offset, limit)
-                        activity.runOnUiThread { reply.success(bytes) }
-                    } catch (error: Exception) {
-                        activity.runOnUiThread { reply.error("log_unavailable", "The selected log could not be read.", null) }
+                if (closed) {
+                    reply.error("log_unavailable", "The selected log could not be read.", null)
+                    return
+                }
+                try {
+                    reader.execute {
+                        try {
+                            val bytes = read(Uri.parse(token), offset, limit)
+                            if (!closed && !activity.isDestroyed) {
+                                activity.runOnUiThread { reply.success(bytes) }
+                            }
+                        } catch (error: Exception) {
+                            if (!closed && !activity.isDestroyed) {
+                                activity.runOnUiThread { reply.error("log_unavailable", "The selected log could not be read.", null) }
+                            }
+                        }
                     }
+                } catch (_: RejectedExecutionException) {
+                    reply.error("log_unavailable", "The selected log could not be read.", null)
                 }
             }
             "release" -> {
@@ -93,7 +131,59 @@ internal class DirectedFileAccess(private val activity: Activity) {
         }
     }
 
+    private fun stat(uri: Uri): Map<String, Long>? {
+        val projection = arrayOf(
+            OpenableColumns.SIZE,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+        )
+        resolver.query(uri, projection, null, null, null)?.use { cursor ->
+            if (!cursor.moveToFirst()) return null
+            val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+            val modIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+            val size = if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) cursor.getLong(sizeIdx) else -1L
+            val modified = if (modIdx >= 0 && !cursor.isNull(modIdx)) cursor.getLong(modIdx) else 0L
+            if (size < 0) return null
+            return mapOf("size" to size, "modified" to modified)
+        }
+        return null
+    }
+
     private fun read(uri: Uri, offset: Long, limit: Int): ByteArray {
+        val pfd = try {
+            resolver.openFileDescriptor(uri, "r")
+        } catch (_: Exception) {
+            null
+        }
+        if (pfd != null) {
+            try {
+                val statSize = pfd.statSize
+                if (statSize >= 0 && offset >= statSize) return ByteArray(0)
+                val stream = FileInputStream(pfd.fileDescriptor)
+                try {
+                    stream.channel.position(offset)
+                    val target = if (statSize > offset) {
+                        minOf(limit.toLong(), statSize - offset).toInt()
+                    } else {
+                        limit
+                    }
+                    val bytes = ByteArray(target)
+                    var read = 0
+                    while (read < target) {
+                        val count = stream.read(bytes, read, target - read)
+                        if (count <= 0) break
+                        read += count
+                    }
+                    return if (read == target) bytes else bytes.copyOf(read)
+                } catch (_: IOException) {
+                    // Non-seekable descriptor; fall back to openInputStream + skip.
+                } finally {
+                    stream.close()
+                }
+            } finally {
+                pfd.close()
+            }
+        }
+
         val handle = resolver.openInputStream(uri) ?: throw IOException("Missing document")
         return handle.use { stream ->
             var toSkip = offset
@@ -119,6 +209,7 @@ internal class DirectedFileAccess(private val activity: Activity) {
     }
 
     fun close() {
+        closed = true
         reader.shutdownNow()
     }
 

@@ -330,6 +330,7 @@ class ThemeController extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       final name = prefs.getString(_key);
       final stored = prefs.getString(_colorsKey);
+      var changed = false;
       if (stored != null) {
         final decoded = jsonDecode(stored) as Map<String, Object?>;
         _overrides.clear();
@@ -339,13 +340,14 @@ class ThemeController extends ChangeNotifier {
               item.key: item.value as int,
           };
         }
-        notifyListeners();
+        changed = true;
       }
       final saved = AppThemeChoice.values.where((value) => value.name == name);
       if (saved.isNotEmpty && saved.first != choice) {
         choice = saved.first;
-        notifyListeners();
+        changed = true;
       }
+      if (changed) notifyListeners();
     } catch (_) {
       // Keep following the system.
     }

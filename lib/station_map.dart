@@ -16,6 +16,7 @@ class StationMap extends StatefulWidget {
     required this.log,
     required this.changes,
     this.me = '',
+    this.active = true,
     this.onMessage,
   });
   final FieldLog log;
@@ -23,6 +24,7 @@ class StationMap extends StatefulWidget {
 
   /// The operator's callsign, used to find their own position.
   final String me;
+  final bool active;
 
   /// Starts a message to a station; offered when a station is pressed and held.
   final void Function(String callsign)? onMessage;
@@ -36,9 +38,12 @@ class _StationMapState extends State<StationMap> {
   final _tiles = AssetTileProvider();
   final _settings = MapSettings();
   TileCache? _cache;
+  CachedTileProvider? _cachedTileProvider;
+  String? _cachedTileUrl;
   late Future<List<StationPin>> _stations;
   late final StreamSubscription<void> _subscription;
   Timer? _debounce;
+  bool _dirty = false;
 
   @override
   void initState() {
@@ -47,6 +52,10 @@ class _StationMapState extends State<StationMap> {
     unawaited(_settings.load());
     unawaited(_openCache());
     _subscription = widget.changes.listen((_) {
+      if (!widget.active) {
+        _dirty = true;
+        return;
+      }
       _debounce ??= Timer(const Duration(milliseconds: 300), () {
         _debounce = null;
         if (mounted) _reload();
@@ -54,10 +63,19 @@ class _StationMapState extends State<StationMap> {
     });
   }
 
+  @override
+  void didUpdateWidget(StationMap oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active && !oldWidget.active && _dirty) {
+      _dirty = false;
+      _reload();
+    }
+  }
+
   Future<void> _openCache() async {
     try {
       final cache = await TileCache.open();
-      unawaited(cache.prune(300 * 1024 * 1024));
+      unawaited(cache.pruneIfNeeded(300 * 1024 * 1024));
       if (mounted) setState(() => _cache = cache);
     } catch (_) {
       // Street maps stay off if the device has no usable storage.
@@ -80,39 +98,23 @@ class _StationMapState extends State<StationMap> {
   }
 
   Future<void> _setMyGrid() async {
-    final field = TextEditingController(text: _settings.myGrid);
     final saved = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('My grid square'),
-        content: TextField(
-          controller: field,
-          autofocus: true,
-          textCapitalization: TextCapitalization.characters,
-          decoration: const InputDecoration(
-            labelText: 'Maidenhead grid',
-            helperMaxLines: 3,
-            helperText: 'For example EM63 or EM63ab. Leave empty to use your last reported grid.',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final value = field.text.trim().toUpperCase();
-              if (value.isEmpty || maidenheadCenter(value) != null) {
-                Navigator.pop(context, value);
-              }
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
+      builder: (_) => _MyGridDialog(initial: _settings.myGrid),
     );
     if (saved != null) await _settings.setMyGrid(saved);
+  }
+
+  CachedTileProvider _providerFor(String url) {
+    if (_cachedTileProvider != null && _cachedTileUrl == url) {
+      return _cachedTileProvider!;
+    }
+    _cachedTileUrl = url;
+    return _cachedTileProvider = CachedTileProvider(
+      template: url,
+      cache: _cache!,
+      online: true,
+    );
   }
 
   Future<void> _openOffline() async {
@@ -233,14 +235,10 @@ class _StationMapState extends State<StationMap> {
                     TileLayer(
                       key: ValueKey(_settings.tileUrl),
                       urlTemplate: _settings.tileUrl,
-                      tileProvider: CachedTileProvider(
-                        template: _settings.tileUrl,
-                        cache: _cache!,
-                        online: true,
-                      ),
+                      tileProvider: _providerFor(_settings.tileUrl),
                       maxNativeZoom: 19,
                       maxZoom: 18,
-                      userAgentPackageName: 'com.example.commstat_go',
+                      userAgentPackageName: 'com.kv4s.commstatgo',
                       errorTileCallback: (tile, error, stackTrace) {},
                     ),
                   MarkerLayer(
@@ -516,4 +514,57 @@ class _StationListState extends State<_StationList> {
       ),
     );
   }
+}
+
+class _MyGridDialog extends StatefulWidget {
+  const _MyGridDialog({required this.initial});
+  final String initial;
+
+  @override
+  State<_MyGridDialog> createState() => _MyGridDialogState();
+}
+
+class _MyGridDialogState extends State<_MyGridDialog> {
+  late final _field = TextEditingController(text: widget.initial);
+  String? _error;
+
+  @override
+  void dispose() {
+    _field.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final value = _field.text.trim().toUpperCase();
+    if (value.isEmpty || maidenheadCenter(value) != null) {
+      Navigator.pop(context, value);
+    } else {
+      setState(() => _error = 'Enter a valid 4, 6, or 8 character grid');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('My grid square'),
+    content: TextField(
+      controller: _field,
+      autofocus: true,
+      textCapitalization: TextCapitalization.characters,
+      onSubmitted: (_) => _submit(),
+      decoration: InputDecoration(
+        labelText: 'Maidenhead grid',
+        helperMaxLines: 3,
+        helperText:
+            'For example EM63 or EM63ab. Leave empty to use your last reported grid.',
+        errorText: _error,
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(onPressed: _submit, child: const Text('Save')),
+    ],
+  );
 }

@@ -90,6 +90,7 @@ class _OfflineMapScreenState extends State<OfflineMapScreen> {
       _message = null;
     });
     var next = 0;
+    var lastUi = DateTime.fromMillisecondsSinceEpoch(0);
     Future<void> worker() async {
       while (!_cancel && mounted) {
         if (next >= queue.length) return;
@@ -107,7 +108,13 @@ class _OfflineMapScreenState extends State<OfflineMapScreen> {
         } catch (_) {
           _failed++;
         }
-        if (mounted) setState(() => _done++);
+        _done++;
+        final now = DateTime.now();
+        if (mounted &&
+            now.difference(lastUi) >= const Duration(milliseconds: 100)) {
+          lastUi = now;
+          setState(() {});
+        }
       }
     }
 

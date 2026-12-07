@@ -214,17 +214,41 @@ class _BrevityScreenState extends State<BrevityScreen> {
 }
 
 /// The plain-English meaning of any Brevity code in [text]; empty when none.
-class BrevityDecodedView extends StatelessWidget {
+class BrevityDecodedView extends StatefulWidget {
   const BrevityDecodedView({super.key, required this.text});
   final String text;
 
   @override
+  State<BrevityDecodedView> createState() => _BrevityDecodedViewState();
+}
+
+class _BrevityDecodedViewState extends State<BrevityDecodedView> {
+  Future<List<BrevityDecoded>>? _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(BrevityDecodedView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.text != widget.text) _sync();
+  }
+
+  void _sync() {
+    _future = brevityCodePattern.hasMatch(widget.text.toUpperCase())
+        ? decodeBrevity(widget.text)
+        : null;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    if (!brevityCodePattern.hasMatch(text.toUpperCase())) {
-      return const SizedBox.shrink();
-    }
+    final future = _future;
+    if (future == null) return const SizedBox.shrink();
     return FutureBuilder(
-      future: decodeBrevity(text),
+      future: future,
       builder: (context, snapshot) {
         final decoded = snapshot.data ?? const [];
         if (decoded.isEmpty) return const SizedBox.shrink();

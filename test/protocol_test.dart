@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:commstat_go/backbone.dart';
 import 'package:commstat_go/field_log.dart';
 import 'package:commstat_go/js8_client.dart';
 import 'package:commstat_go/statrep.dart';
@@ -173,4 +174,65 @@ void main() {
       expect(sends, 1);
     },
   );
+
+  test('plain and structured MSG messages stay TrafficKind.message', () {
+    final plainCheckIn = TrafficEntry.fromPacket({
+      'type': 'RX.DIRECTED',
+      'value': 'N0TST: KV4S MSG CHECKING IN ON YOU ♢',
+      'params': {'FROM': 'N0TST', 'TO': 'KV4S'},
+    }, time)!;
+    expect(plainCheckIn.kind, TrafficKind.message);
+
+    final structuredWithKeyword = TrafficEntry.fromPacket({
+      'type': 'RX.DIRECTED',
+      'value': 'N0TST: KV4S MSG ,A01,BULLETIN TEST,{^%} ♢',
+      'params': {'FROM': 'N0TST', 'TO': 'KV4S'},
+    }, time)!;
+    expect(structuredWithKeyword.kind, TrafficKind.message);
+  });
+
+  test('BackboneBatch.parse keeps MESSAGES:: stream across blank lines', () {
+    const reply = '''
+10: 2026-12-06 12:00:00\t7.078\t1000\t-10\tN0TST: @TEST ,EM63,1,M00,+,OK,{&%}
+MESSAGES::
+
+20: 2026-12-06 12:01:00\t7.078\t1000\t-10\tN0TST: KV4S MSG ,M01,ONE,{^%}
+
+21: 2026-12-06 12:02:00\t7.078\t1000\t-10\tN0TST: KV4S MSG ,M02,TWO,{^%}
+''';
+    final batch = BackboneBatch.parse(reply);
+    expect(batch.records, hasLength(3));
+    expect(batch.records[0].stream, BackboneStream.data);
+    expect(batch.records[1].stream, BackboneStream.messages);
+    expect(batch.records[2].stream, BackboneStream.messages);
+  });
+
+  test('Js8Client tears down and reconnects on query timeout', () async {
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(server.close);
+    final client = Js8Client(
+      firstRetry: const Duration(milliseconds: 25),
+      requestTimeout: const Duration(milliseconds: 80),
+    );
+    addTearDown(client.close);
+
+    var connections = 0;
+    final reconnected = Completer<void>();
+    server.listen((socket) {
+      addTearDown(socket.destroy);
+      connections++;
+      if (connections >= 2 && !reconnected.isCompleted) {
+        reconnected.complete();
+      }
+      // Deliberately never reply so stationCallsign() times out.
+    });
+
+    final online = client.states.firstWhere((s) => s == LinkState.online);
+    client.connect(RigAddress('127.0.0.1', server.port));
+    await online;
+
+    await expectLater(client.stationCallsign(), throwsStateError);
+    await reconnected.future.timeout(const Duration(seconds: 3));
+    expect(connections, greaterThanOrEqualTo(2));
+  });
 }

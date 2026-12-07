@@ -21,8 +21,14 @@ class NewsMarquee extends ChangeNotifier {
   bool loading = false;
   bool ready = false;
   int _generation = 0;
-  bool _closed = false;
+  bool _closed = false, _visible = true;
   Timer? _refreshTimer;
+
+  void setVisible(bool visible) {
+    if (_visible == visible) return;
+    _visible = visible;
+    _scheduleRefresh();
+  }
 
   Future<void> initialize() async {
     try {
@@ -40,7 +46,7 @@ class NewsMarquee extends ChangeNotifier {
 
   void _scheduleRefresh() {
     _refreshTimer?.cancel();
-    if (feed == null) return;
+    if (feed == null || !_visible || _closed) return;
     _refreshTimer = Timer.periodic(
       const Duration(minutes: 15),
       (_) => unawaited(refresh()),
@@ -98,23 +104,51 @@ class NewsMarquee extends ChangeNotifier {
 }
 
 class NewsBanner extends StatefulWidget {
-  const NewsBanner({super.key, required this.news, required this.onTap});
+  const NewsBanner({
+    super.key,
+    required this.news,
+    required this.onTap,
+    this.visible = true,
+  });
   final NewsMarquee news;
   final VoidCallback onTap;
+  final bool visible;
 
   @override
   State<NewsBanner> createState() => _NewsBannerState();
 }
 
 class _NewsBannerState extends State<NewsBanner> {
-  late final Timer _rotate;
+  Timer? _rotate;
   int _index = 0;
 
   @override
   void initState() {
     super.initState();
-    _rotate = Timer.periodic(const Duration(seconds: 12), (_) {
-      if ((widget.news.feed?.headlines.length ?? 0) > 1) {
+    widget.news.addListener(_syncTimer);
+    _syncTimer();
+  }
+
+  @override
+  void didUpdateWidget(NewsBanner oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.news != widget.news) {
+      oldWidget.news.removeListener(_syncTimer);
+      widget.news.addListener(_syncTimer);
+    }
+    _syncTimer();
+  }
+
+  void _syncTimer() {
+    final shouldRotate =
+        widget.visible && (widget.news.feed?.headlines.length ?? 0) > 1;
+    if (!shouldRotate) {
+      _rotate?.cancel();
+      _rotate = null;
+      return;
+    }
+    _rotate ??= Timer.periodic(const Duration(seconds: 12), (_) {
+      if (mounted && (widget.news.feed?.headlines.length ?? 0) > 1) {
         setState(() => _index++);
       }
     });
@@ -122,7 +156,8 @@ class _NewsBannerState extends State<NewsBanner> {
 
   @override
   void dispose() {
-    _rotate.cancel();
+    widget.news.removeListener(_syncTimer);
+    _rotate?.cancel();
     super.dispose();
   }
 

@@ -1,13 +1,38 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 /// Android foreground service that keeps the app running in the background.
 /// On other platforms the setting is unavailable and does nothing.
 class BackgroundMode extends ChangeNotifier {
+  BackgroundMode() {
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'stopped' && !_closed && enabled) {
+        enabled = false;
+        notifyListeners();
+      }
+    });
+  }
+
   static const _channel = MethodChannel('com.commstatgo/background');
 
   bool enabled = false, unrestricted = false, available = true;
+  bool _closed = false;
   String? problem;
+
+  void pulseWakeLock() {
+    if (!_closed && enabled && available) {
+      unawaited(_channel.invokeMethod<void>('pulseWakeLock').catchError((Object _) {}));
+    }
+  }
+
+  @override
+  void dispose() {
+    _closed = true;
+    _channel.setMethodCallHandler(null);
+    super.dispose();
+  }
 
   Future<void> refresh() async {
     try {

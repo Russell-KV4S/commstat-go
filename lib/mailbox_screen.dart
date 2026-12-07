@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_theme.dart';
+import 'backbone.dart';
 import 'js8_client.dart';
 import 'operator_options.dart';
 import 'mail_message.dart';
@@ -17,24 +18,15 @@ String _stamp(DateTime time) =>
     '${time.toUtc().toIso8601String().substring(5, 16).replaceFirst('T', ' ')} UTC';
 
 /// Counts messages addressed to the operator that are not yet opened.
-Future<int> unreadMailCount(StationSession session) async {
-  final me = session.effectiveCallsign;
-  final read = await session.log.readMailIds();
-  var count = 0;
-  for (final (id, entry) in await session.log.mailbox(limit: 500)) {
-    final message = MailMessage.from(id, entry);
-    if (message == null || read.contains(id)) continue;
-    final folder = message.folder(me);
-    if (folder == MailFolder.inbox) count++;
-  }
-  return count;
-}
+Future<int> unreadMailCount(StationSession session) =>
+    session.log.unreadMailCount(session.effectiveCallsign);
 
 class MailboxScreen extends StatefulWidget {
   const MailboxScreen({
     super.key,
     required this.session,
     this.embedded = false,
+    this.active = true,
     this.onRead,
   });
   final StationSession session;
@@ -42,6 +34,7 @@ class MailboxScreen extends StatefulWidget {
   /// True when shown as a tab of the main screen: just the folders and list,
   /// with no app bar or button of its own.
   final bool embedded;
+  final bool active;
 
   /// Called after a message detail is closed, so the caller can refresh its
   /// unread count.
@@ -55,17 +48,36 @@ class _MailboxScreenState extends State<MailboxScreen> {
   var _folder = MailFolder.inbox;
   late Future<(List<MailMessage>, Set<int>)> _data = _load();
   late final StreamSubscription<void> _updates;
+  Timer? _debounce;
+  bool _dirty = false;
 
   @override
   void initState() {
     super.initState();
     _updates = widget.session.changes.listen((_) {
-      if (mounted) setState(() => _data = _load());
+      if (!widget.active) {
+        _dirty = true;
+        return;
+      }
+      _debounce ??= Timer(const Duration(milliseconds: 250), () {
+        _debounce = null;
+        if (mounted) setState(() => _data = _load());
+      });
     });
   }
 
   @override
+  void didUpdateWidget(MailboxScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active && !oldWidget.active && _dirty) {
+      _dirty = false;
+      _data = _load();
+    }
+  }
+
+  @override
   void dispose() {
+    _debounce?.cancel();
     unawaited(_updates.cancel());
     super.dispose();
   }
@@ -80,6 +92,9 @@ class _MailboxScreenState extends State<MailboxScreen> {
   }
 
   Future<void> _open(MailMessage message) async {
+    await widget.session.log.markMailRead([message.rowId]);
+    widget.onRead?.call();
+    if (!mounted) return;
     await Navigator.push<void>(
       context,
       MaterialPageRoute(
@@ -111,9 +126,11 @@ class _MailboxScreenState extends State<MailboxScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final me = widget.session.effectiveCallsign;
-    final body = Column(
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.session,
+    builder: (context, _) {
+      final me = widget.session.effectiveCallsign;
+      final body = Column(
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
@@ -218,7 +235,8 @@ class _MailboxScreenState extends State<MailboxScreen> {
       ),
       body: body,
     );
-  }
+    },
+  );
 }
 
 class MailDetailScreen extends StatefulWidget {
@@ -419,13 +437,26 @@ class _MailComposeScreenState extends State<MailComposeScreen> {
     String? onlineFailure;
     try {
       if (internetOnly) {
+        if (!session.operator.backbone || !isOperatorCallsign(sender)) {
+          throw StateError(
+            'Enable the backbone and set a valid operator callsign.',
+          );
+        }
         final pending = entry(Direction.uncertain);
-        pendingId = await session.add(pending);
-        final serverId = await session.publishToBackbone(
-          pending,
-          direct: direct,
+        final id = pendingId = await session.add(pending);
+        final int serverId;
+        try {
+          serverId = await session.publishToBackbone(pending, direct: direct);
+        } on StateError {
+          await session.remove(id);
+          pendingId = null;
+          rethrow;
+        }
+        await session.markPublished(
+          id,
+          serverId,
+          stream: BackboneStream.messages,
         );
-        await session.markPublished(pendingId, serverId);
       } else {
         await session.client.submitReport(payload, sender, () async {
           pendingId = await session.add(entry(Direction.uncertain));
@@ -437,11 +468,15 @@ class _MailComposeScreenState extends State<MailComposeScreen> {
               entry(Direction.uncertain),
               direct: direct,
             );
-            await session.markPublished(pendingId!, serverId);
+            await session.markPublished(
+              pendingId!,
+              serverId,
+              stream: BackboneStream.messages,
+            );
           } catch (error) {
             onlineFailure = error is StateError
                 ? error.message.toString()
-                : 'Check the connection and try again from the log.';
+                : 'Check the connection and send again if needed.';
           }
         }
       }
@@ -476,6 +511,7 @@ class _MailComposeScreenState extends State<MailComposeScreen> {
       final connected = session.client.state == LinkState.online;
       final haveCallsign = isOperatorCallsign(session.effectiveCallsign);
       final online = session.operator.backbone && haveCallsign;
+      final isGroup = _target.text.trim().startsWith('@');
       return Scaffold(
         appBar: AppBar(title: const Text('New message')),
         body: Form(
@@ -528,7 +564,7 @@ class _MailComposeScreenState extends State<MailComposeScreen> {
                   icon: const Icon(Icons.cell_tower),
                   label: const Text('Review and send by radio'),
                 ),
-                if (online)
+                if (online && isGroup)
                   FilledButton.tonalIcon(
                     onPressed: _busy || !connected
                         ? null

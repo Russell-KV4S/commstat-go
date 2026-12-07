@@ -30,7 +30,8 @@ class StationSession extends ChangeNotifier {
   final log = FieldLog();
   final client = Js8Client();
   final _alerts = FieldAlerts();
-  final _backbone = const BackboneClient();
+  final _backbone = BackboneClient();
+  VoidCallback? onBackgroundWork;
   late final StreamSubscription<Map<String, dynamic>> _packets;
   late final StreamSubscription<LinkState> _states;
   final _changes = StreamController<void>.broadcast();
@@ -43,7 +44,7 @@ class StationSession extends ChangeNotifier {
   String? storageError, backboneStatus;
   DateTime? lastBackboneSync;
   bool initialized = false, syncingBackbone = false;
-  bool _closed = false;
+  bool _closed = false, _visible = true, _backgroundEnabled = false;
   int _rigGeneration = 0, _settingsGeneration = 0;
   Timer? _poll;
 
@@ -82,7 +83,23 @@ class StationSession extends ChangeNotifier {
     }
   }
 
+  void setLifecycle({required bool visible, required bool backgroundEnabled}) {
+    final changed =
+        _visible != visible || _backgroundEnabled != backgroundEnabled;
+    if (!changed) return;
+    final returningToForeground = !_visible && visible;
+    _visible = visible;
+    _backgroundEnabled = backgroundEnabled;
+    client.setPaused(!visible && !backgroundEnabled);
+    final stale =
+        lastBackboneSync == null ||
+        DateTime.now().difference(lastBackboneSync!) >=
+            const Duration(minutes: 3);
+    _scheduleBackbone(immediate: returningToForeground && stale);
+  }
+
   Future<void> _receive(TrafficEntry entry) async {
+    if (!_visible) onBackgroundWork?.call();
     try {
       final id = await log.receive(entry);
       _changed();
@@ -118,6 +135,10 @@ class StationSession extends ChangeNotifier {
     }
     await log.saveOperator(next);
     if (_closed) return;
+    final shouldReschedule =
+        next.backbone != operator.backbone ||
+        next.callsign != operator.callsign ||
+        (next.notifications != operator.notifications && !_visible);
     if (next.backbone != operator.backbone ||
         next.callsign != operator.callsign) {
       _settingsGeneration++;
@@ -127,21 +148,23 @@ class StationSession extends ChangeNotifier {
     }
     operator = next;
     notifyListeners();
-    _scheduleBackbone();
+    if (shouldReschedule) _scheduleBackbone();
   }
 
-  void _scheduleBackbone() {
+  void _scheduleBackbone({bool immediate = true}) {
     _poll?.cancel();
-    if (!operator.backbone) return;
+    if (!operator.backbone || _closed) return;
+    if (!_visible && !(_backgroundEnabled && operator.notifications)) return;
     _poll = Timer.periodic(
       const Duration(minutes: 3),
       (_) => unawaited(syncBackbone()),
     );
-    unawaited(syncBackbone());
+    if (immediate) unawaited(syncBackbone());
   }
 
   Future<void> syncBackbone() async {
     if (_closed || !operator.backbone || syncingBackbone) return;
+    if (!_visible) onBackgroundWork?.call();
     final callsign = effectiveCallsign;
     if (!isOperatorCallsign(callsign)) {
       backboneStatus = 'Connect to JS8Call or enter your callsign to sync.';
@@ -213,15 +236,23 @@ class StationSession extends ChangeNotifier {
     bool alert = false,
   }) async {
     var added = 0, duplicates = 0, skipped = 0;
+    var unnotified = 0;
     final batch = <DirectedLogLine>[];
 
     Future<void> commit() async {
       if (batch.isEmpty) return;
+      if (!_visible) onBackgroundWork?.call();
       final inserted = await log.importDirected(batch);
       added += inserted.length;
       duplicates += batch.length - inserted.length;
       batch.clear();
-      if (inserted.isNotEmpty) _changed();
+      if (inserted.isNotEmpty) {
+        unnotified += inserted.length;
+        if (unnotified >= 1000) {
+          unnotified = 0;
+          _changed();
+        }
+      }
       if (alert) {
         for (final (id, entry) in inserted.reversed) {
           if (await _showFreshAlert(id, entry)) break;
@@ -240,6 +271,7 @@ class StationSession extends ChangeNotifier {
       if (batch.length == 250) await commit();
     }
     await commit();
+    if (unnotified > 0) _changed();
     return (added: added, duplicates: duplicates, skipped: skipped);
   }
 
@@ -276,8 +308,17 @@ class StationSession extends ChangeNotifier {
     _changed();
   }
 
-  Future<void> markPublished(int id, int serverId) async {
-    await log.markPublished(id, serverId);
+  Future<void> markPublished(
+    int id,
+    int serverId, {
+    BackboneStream? stream,
+  }) async {
+    await log.markPublished(id, serverId, stream: stream);
+    _changed();
+  }
+
+  Future<void> remove(int id) async {
+    await log.deleteRow(id);
     _changed();
   }
 
@@ -285,10 +326,12 @@ class StationSession extends ChangeNotifier {
   void dispose() {
     _closed = true;
     _poll?.cancel();
+    _backbone.close();
     unawaited(_packets.cancel());
     unawaited(_states.cancel());
     unawaited(_changes.close());
     unawaited(client.close());
+    unawaited(log.close());
     super.dispose();
   }
 }

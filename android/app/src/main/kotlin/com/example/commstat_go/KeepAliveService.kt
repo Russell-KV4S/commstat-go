@@ -8,9 +8,10 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 
 /**
@@ -20,19 +21,16 @@ import android.os.PowerManager
  * ends it.
  */
 class KeepAliveService : Service() {
-    private var wakeLock: PowerManager.WakeLock? = null
-    private var wifiLock: WifiManager.WifiLock? = null
-
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             BackgroundPreference.set(this, false)
             stopSelf()
+            Handler(Looper.getMainLooper()).post { onExitRequested?.invoke() }
             return START_NOT_STICKY
         }
         startForegroundNow()
-        acquireLocks()
         return START_NOT_STICKY
     }
 
@@ -76,30 +74,8 @@ class KeepAliveService : Service() {
         }
     }
 
-    private fun acquireLocks() {
-        if (wakeLock == null) {
-            wakeLock = getSystemService(PowerManager::class.java)
-                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CommStatGo:keepalive")
-                .apply { setReferenceCounted(false); acquire() }
-        }
-        if (wifiLock == null) {
-            val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-            @Suppress("DEPRECATION")
-            val mode = if (Build.VERSION.SDK_INT >= 29) {
-                WifiManager.WIFI_MODE_FULL_LOW_LATENCY
-            } else {
-                WifiManager.WIFI_MODE_FULL_HIGH_PERF
-            }
-            wifiLock = wifi.createWifiLock(mode, "CommStatGo:keepalive")
-                .apply { setReferenceCounted(false); acquire() }
-        }
-    }
-
     override fun onDestroy() {
-        wakeLock?.takeIf { it.isHeld }?.release()
-        wifiLock?.takeIf { it.isHeld }?.release()
-        wakeLock = null
-        wifiLock = null
+        releasePulseLock()
         super.onDestroy()
     }
 
@@ -107,6 +83,31 @@ class KeepAliveService : Service() {
         const val ACTION_STOP = "com.commstatgo.STOP_KEEP_ALIVE"
         private const val CHANNEL = "background"
         private const val NOTIFICATION_ID = 7001
+
+        @Volatile
+        var onExitRequested: (() -> Unit)? = null
+
+        @Volatile
+        private var pulseLock: PowerManager.WakeLock? = null
+
+        fun pulseWakeLock(context: Context, durationMs: Long = 5_000L) {
+            if (!BackgroundPreference.get(context)) return
+            val lock = pulseLock ?: synchronized(this) {
+                pulseLock ?: context.applicationContext
+                    .getSystemService(PowerManager::class.java)
+                    ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CommStatGo:work")
+                    ?.apply { setReferenceCounted(false) }
+                    ?.also { pulseLock = it }
+            }
+            lock?.acquire(durationMs.coerceIn(1_000L, 15_000L))
+        }
+
+        fun releasePulseLock() {
+            synchronized(this) {
+                pulseLock?.takeIf { it.isHeld }?.release()
+                pulseLock = null
+            }
+        }
     }
 }
 
