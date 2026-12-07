@@ -10,8 +10,10 @@ import 'directed_follower.dart';
 import 'directed_log_screen.dart';
 import 'field_log.dart';
 import 'js8_client.dart';
+import 'mail_message.dart';
 import 'mailbox_screen.dart';
 import 'news_marquee.dart';
+import 'operator_options.dart';
 import 'operator_screen.dart';
 import 'privacy_screen.dart';
 import 'report_form.dart';
@@ -154,6 +156,18 @@ class _FieldScreenState extends State<FieldScreen> {
       context,
       MaterialPageRoute(builder: (_) => MailboxScreen(session: _session)),
     );
+    unawaited(_refreshMail());
+  }
+
+  Future<void> _messageTo(String callsign) async {
+    final result = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => MailComposeScreen(session: _session, target: callsign),
+      ),
+    );
+    if (!mounted || result == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result)));
     unawaited(_refreshMail());
   }
 
@@ -536,6 +550,7 @@ class _FieldScreenState extends State<FieldScreen> {
                             log: _session.log,
                             changes: _session.changes,
                             me: _session.effectiveCallsign,
+                            onMessage: (callsign) => _messageTo(callsign),
                           )
                         : _logView(),
                   ),
@@ -674,7 +689,7 @@ class _FieldScreenState extends State<FieldScreen> {
                         ? report!.remarks
                         : report != null
                         ? reportScopes[report.scope] ?? 'Scope ${report.scope}'
-                        : entry.body,
+                        : MailMessage.from(0, entry)?.text ?? entry.body,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -683,7 +698,13 @@ class _FieldScreenState extends State<FieldScreen> {
               trailing: const Icon(Icons.chevron_right),
               onTap: () => Navigator.push<void>(
                 context,
-                MaterialPageRoute(builder: (_) => _TrafficDetail(entry: entry)),
+                MaterialPageRoute(
+                  builder: (_) => _TrafficDetail(
+                    entry: entry,
+                    me: _session.effectiveCallsign,
+                    onReply: _messageTo,
+                  ),
+                ),
               ),
             ),
           );
@@ -700,8 +721,12 @@ String _utc(DateTime time) =>
     '${time.toUtc().toIso8601String().substring(0, 16).replaceFirst('T', ' ')} UTC';
 
 class _TrafficDetail extends StatelessWidget {
-  const _TrafficDetail({required this.entry});
+  const _TrafficDetail({required this.entry, this.me = '', this.onReply});
   final TrafficEntry entry;
+  final String me;
+
+  /// Starts a message to the sender; null when messaging is unavailable.
+  final Future<void> Function(String callsign)? onReply;
 
   @override
   Widget build(BuildContext context) {
@@ -760,6 +785,26 @@ class _TrafficDetail extends StatelessWidget {
             ),
             BrevityDecodedView(text: report.remarks),
             const Divider(),
+          ],
+          if (MailMessage.from(0, entry) case final message?) ...[
+            SelectableText(
+              message.text,
+              style: Theme.of(context).textTheme.bodyLarge,
+            ),
+            BrevityDecodedView(text: message.text),
+            const SizedBox(height: 16),
+          ],
+          if (onReply != null &&
+              isOperatorCallsign(entry.sender) &&
+              entry.sender.toUpperCase() != me.toUpperCase()) ...[
+            FilledButton.icon(
+              onPressed: () async {
+                await onReply!(entry.sender);
+              },
+              icon: const Icon(Icons.reply),
+              label: Text('Message ${entry.sender}'),
+            ),
+            const SizedBox(height: 16),
           ],
           Text('Wire text', style: Theme.of(context).textTheme.titleSmall),
           const SizedBox(height: 6),

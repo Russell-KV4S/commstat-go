@@ -23,6 +23,9 @@ class BrevityOption {
   final Map<String, dynamic> _record;
   bool get isHeading => code.isEmpty;
   String? default_(String key) => _record[key] as String?;
+
+  /// The list's own wording for this choice; for a Bible verse, the verse text.
+  String get narrative => ((_record['narrative'] as String?) ?? '').trim();
 }
 
 /// The seven fields chosen after the list.
@@ -214,11 +217,14 @@ class BrevityData {
   }
 
   /// The name of a choice, or '' when it is not in this list.
-  String nameOf(BrevityField field, String code, {String? event}) {
+  String nameOf(BrevityField field, String code, {String? event}) =>
+      optionFor(field, code, event: event)?.name ?? '';
+
+  BrevityOption? optionFor(BrevityField field, String code, {String? event}) {
     for (final o in options(field, event: event)) {
-      if (o.code == code) return o.name;
+      if (o.code == code) return o;
     }
-    return '';
+    return null;
   }
 
   /// The defaults the desktop applies when an event is picked.
@@ -298,7 +304,8 @@ String insertBrevityCode(String remarks, String code) {
 class BrevityDecoded {
   const BrevityDecoded(this.code, this.title, this.lines);
   final String code, title;
-  final List<(String, String)> lines;
+  /// Caption, choice name, and a longer description when the list has one.
+  final List<(String, String, String)> lines;
 }
 
 /// Every Brevity code found in [text], decoded with the bundled lists.
@@ -315,11 +322,19 @@ Future<List<BrevityDecoded>> decodeBrevity(String text) async {
       continue;
     }
     final event = selection.codes[BrevityField.event];
-    final lines = <(String, String)>[];
+    final lines = <(String, String, String)>[];
     for (final field in BrevityField.values) {
       final code = selection.codes[field]!;
-      final name = data.nameOf(field, code, event: event);
-      lines.add((data.label(field), name.isEmpty ? '($code)' : name));
+      final option = data.optionFor(field, code, event: event);
+      final name = option?.name ?? '';
+      // Short narratives only restate the name; long ones are full text such
+      // as a Bible verse.
+      final narrative = option?.narrative ?? '';
+      final detail =
+          narrative.length > 60 && narrative.toLowerCase() != name.toLowerCase()
+          ? narrative
+          : '';
+      lines.add((data.label(field), name.isEmpty ? '($code)' : name, detail));
     }
     found.add(BrevityDecoded(match[0]!, data.title, lines));
   }

@@ -16,12 +16,16 @@ class StationMap extends StatefulWidget {
     required this.log,
     required this.changes,
     this.me = '',
+    this.onMessage,
   });
   final FieldLog log;
   final Stream<void> changes;
 
   /// The operator's callsign, used to find their own position.
   final String me;
+
+  /// Starts a message to a station; offered when a station is pressed and held.
+  final void Function(String callsign)? onMessage;
 
   @override
   State<StationMap> createState() => _StationMapState();
@@ -140,15 +144,23 @@ class _StationMapState extends State<StationMap> {
 
   Future<void> _showStations(List<StationPin> pins) async {
     final mine = _mine(pins);
-    final selected = await showModalBottomSheet<StationPin>(
+    final selected = await showModalBottomSheet<(StationPin, bool)>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (context) =>
-          _StationList(pins: pins, mine: mine, color: _pinColor),
+      builder: (context) => _StationList(
+        pins: pins,
+        mine: mine,
+        color: _pinColor,
+        canMessage: widget.onMessage != null,
+      ),
     );
-    if (selected != null && mounted) {
-      _controller.move(selected.mapPoint, _settings.streets ? 11 : 8);
+    if (selected == null || !mounted) return;
+    final (pin, message) = selected;
+    if (message) {
+      widget.onMessage?.call(pin.callsign);
+    } else {
+      _controller.move(pin.mapPoint, _settings.streets ? 11 : 8);
     }
   }
 
@@ -396,8 +408,10 @@ class _StationList extends StatefulWidget {
     required this.pins,
     required this.mine,
     required this.color,
+    this.canMessage = false,
   });
 
+  final bool canMessage;
   final List<StationPin> pins;
   final LatLng? mine;
   final Color Function(StationStatus) color;
@@ -482,7 +496,10 @@ class _StationListState extends State<_StationList> {
                             ),
                             isThreeLine: true,
                             trailing: const Icon(Icons.my_location),
-                            onTap: () => Navigator.pop(context, pin),
+                            onTap: () => Navigator.pop(context, (pin, false)),
+                            onLongPress: widget.canMessage
+                                ? () => Navigator.pop(context, (pin, true))
+                                : null,
                           );
                         },
                       ),
@@ -490,7 +507,7 @@ class _StationListState extends State<_StationList> {
               const Padding(
                 padding: EdgeInsets.fromLTRB(20, 6, 20, 14),
                 child: Text(
-                  'Pins show the center of a Maidenhead grid cell, so distances are approximate.',
+                  'Pins show the center of a Maidenhead grid cell, so distances are approximate. Press and hold a station to message it.',
                 ),
               ),
             ],

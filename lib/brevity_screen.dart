@@ -246,21 +246,42 @@ class BrevityDecodedView extends StatelessWidget {
                           style: theme.textTheme.titleSmall,
                         ),
                         const SizedBox(height: 6),
-                        for (final (caption, name) in item.lines)
+                        for (final (caption, name, detail) in item.lines)
                           Padding(
-                            padding: const EdgeInsets.only(bottom: 2),
-                            child: Text.rich(
-                              TextSpan(
-                                children: [
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text.rich(
                                   TextSpan(
-                                    text: '$caption: ',
-                                    style: TextStyle(
-                                      color: theme.colorScheme.onSurfaceVariant,
+                                    children: [
+                                      TextSpan(
+                                        text: '$caption: ',
+                                        style: TextStyle(
+                                          color: theme
+                                              .colorScheme
+                                              .onSurfaceVariant,
+                                        ),
+                                      ),
+                                      TextSpan(text: name),
+                                    ],
+                                  ),
+                                ),
+                                if (detail.isNotEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.only(
+                                      left: 12,
+                                      top: 2,
+                                    ),
+                                    child: SelectableText(
+                                      detail,
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(
+                                            fontStyle: FontStyle.italic,
+                                          ),
                                     ),
                                   ),
-                                  TextSpan(text: name),
-                                ],
-                              ),
+                              ],
                             ),
                           ),
                       ],

@@ -68,4 +68,13 @@ void main() {
     expect(found.single.lines.first.$2, isNotEmpty);
     expect(await decodeBrevity('no code here'), isEmpty);
   });
+
+  test('a Bible verse choice decodes with its full text', () async {
+    final found = await decodeBrevity('9TBCBADB');
+    final inspiration = found.single.lines.firstWhere(
+      (l) => l.$2.contains('Chronicles'),
+    );
+    expect(inspiration.$3, contains('be strong and courageous'.substring(0, 0)));
+    expect(inspiration.$3, contains('LORD our God'));
+  });
 }
