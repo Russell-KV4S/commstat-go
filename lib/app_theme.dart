@@ -205,10 +205,26 @@ ThemeData buildTheme(
     )!;
     final accent = overrides[ThemeColor.accent];
     final background = overrides[ThemeColor.background];
+    // Chips, the app bar and highlighted buttons use containers that were
+    // derived from the original accent, so they follow the new one.
+    Color? tint(Color? accent, double amount) => accent == null
+        ? null
+        : Color.lerp(background ?? scheme.surface, accent, amount);
+    Color? tinted(Color? accent, double amount) {
+      final fill = tint(accent, amount);
+      return fill == null ? null : _onColor(fill);
+    }
+
     final text = overrides[ThemeColor.text];
     scheme = scheme.copyWith(
       primary: accent,
       onPrimary: accent == null ? null : _onColor(accent),
+      primaryContainer: tint(accent, 0.35),
+      onPrimaryContainer: tinted(accent, 0.35),
+      secondaryContainer: tint(accent, 0.28),
+      onSecondaryContainer: tinted(accent, 0.28),
+      surfaceTint: accent,
+      inversePrimary: accent,
       surface: background,
       surfaceContainerLowest: background,
       onSurface: text,

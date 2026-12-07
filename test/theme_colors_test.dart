@@ -17,6 +17,25 @@ void main() {
     expect(changed.onSurface, plain.onSurface);
   });
 
+  test('a new accent also recolors chips, the app bar tint and containers', () {
+    const red = Color(0xffff0000);
+    final plain = buildTheme(
+      AppThemeChoice.highContrast,
+      Brightness.dark,
+    ).colorScheme;
+    final changed = buildTheme(AppThemeChoice.highContrast, Brightness.dark, {
+      ThemeColor.accent: red,
+    }).colorScheme;
+    expect(changed.surfaceTint, red);
+    expect(changed.secondaryContainer, isNot(plain.secondaryContainer));
+    expect(changed.primaryContainer, isNot(plain.primaryContainer));
+    // The tint leans toward red, not the old yellow.
+    expect(
+      changed.secondaryContainer.r,
+      greaterThan(changed.secondaryContainer.g),
+    );
+  });
+
   test('every theme builds, with and without overrides', () {
     for (final choice in AppThemeChoice.values) {
       for (final brightness in Brightness.values) {
