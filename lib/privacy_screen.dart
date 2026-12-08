@@ -29,6 +29,12 @@ class PrivacyScreen extends StatelessWidget {
         'street map is on (the default), your device requests map tiles for the area you view from '
         'the tile server you choose, and keeps them for offline use. These '
         'services handle their own records.',
+    'Reports and blocking':
+        'Report on an item opens your email app with a message to the '
+        "CommStat Go developer that includes the item's callsigns, time, and "
+        'text. Nothing is sent unless you send that email. Blocking a station '
+        'hides what it sends on this device only. The block list stays on '
+        'your device and the station is not told.',
     'Notifications':
         'Alerts are created on your device for eligible traffic. If you turn on background '
         'operation, a persistent notification keeps the app connected to JS8Call. '
