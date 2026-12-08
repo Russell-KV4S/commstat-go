@@ -126,7 +126,7 @@ CommStat Go is an independent, offline-first Flutter mobile field companion for 
 
 - **Open for Google Play Closed Testing:**
   - Done in 0.9.7: in-app **Report** (`mailto:` to the Play contact address) and **Block** (local) tools for Play's UGC policy. Done December 7, 2026: 0.9.7 (36) replaced 0.9.6 in the draft.
-  - Play Console declarations for post-`0.5.1` features: `FOREGROUND_SERVICE_CONNECTED_DEVICE` declaration saved December 7, 2026 ("Continuous data transfer to an external device", video https://youtube.com/shorts/hvwjjDYJyLU), street-map Data safety check, Buy Me a Coffee card decision (keep vs. build-flag out on Play).
+  - Play Console declarations for post-`0.5.1` features: `FOREGROUND_SERVICE_CONNECTED_DEVICE` declaration saved December 7, 2026 ("Continuous data transfer to an external device", video https://youtube.com/shorts/hvwjjDYJyLU), Data safety re-check done December 7, 2026 (street map covered by Approximate location; Messages: other in-app messages added), content rating resubmitted with Report/Block = Yes (USK now 12+), Buy Me a Coffee card decision (keep vs. build-flag out on Play).
   - Done December 7, 2026: signed `0.9.7+36` `.aab` in the **Closed testing - Alpha** draft (saved, not sent for review). Still to finish: the testers' opt-in and sending for review (`commstat-go-testers@googlegroups.com`, 12+ testers for 14 days).
 - **Held items (do not start unless the owner asks):**
   - AmRRON StatRep 4.0 (needs real sample messages).
