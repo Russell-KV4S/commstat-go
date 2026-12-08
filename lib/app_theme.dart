@@ -257,15 +257,20 @@ ThemeData buildTheme(
 class DisplayPrefs {
   DisplayPrefs._();
   static const _hideSnrKey = 'hide_snr';
+  static const _hideHeartbeatsKey = 'hide_heartbeats';
 
   /// Hides signal reports: the dB figure on items and the "SNR -12" replies
   /// in the traffic list.
   static final hideSnr = ValueNotifier<bool>(false);
 
+  /// Leaves heartbeats out of the traffic list, unless that type is picked.
+  static final hideHeartbeats = ValueNotifier<bool>(false);
+
   static Future<void> load() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       hideSnr.value = prefs.getBool(_hideSnrKey) ?? false;
+      hideHeartbeats.value = prefs.getBool(_hideHeartbeatsKey) ?? false;
     } catch (_) {
       // Signal reports stay visible.
     }
@@ -275,6 +280,18 @@ class DisplayPrefs {
     hideSnr.value = value;
     try {
       await (await SharedPreferences.getInstance()).setBool(_hideSnrKey, value);
+    } catch (_) {
+      // The choice still applies for this session.
+    }
+  }
+
+  static Future<void> setHideHeartbeats(bool value) async {
+    hideHeartbeats.value = value;
+    try {
+      await (await SharedPreferences.getInstance()).setBool(
+        _hideHeartbeatsKey,
+        value,
+      );
     } catch (_) {
       // The choice still applies for this session.
     }
@@ -410,6 +427,18 @@ class AppearanceScreen extends StatelessWidget {
                 ),
                 value: hide,
                 onChanged: DisplayPrefs.setHideSnr,
+              ),
+            ),
+            ValueListenableBuilder<bool>(
+              valueListenable: DisplayPrefs.hideHeartbeats,
+              builder: (context, hide, _) => SwitchListTile(
+                title: const Text('Hide heartbeats'),
+                subtitle: const Text(
+                  'Leave heartbeats out of the traffic list. Pick Heartbeat '
+                  'under More to see them',
+                ),
+                value: hide,
+                onChanged: DisplayPrefs.setHideHeartbeats,
               ),
             ),
             const Divider(),

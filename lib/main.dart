@@ -107,8 +107,9 @@ class _FieldScreenState extends State<FieldScreen> {
   Timer? _refreshTimer;
   late Future<List<TrafficEntry>> _entries;
   TrafficKind? _filter;
-  var _groupsOnly = false;
-  String? _group;
+
+  /// Saved groups whose traffic is shown; empty when not filtering.
+  var _groups = <String>{};
   var _searching = false;
   var _query = '';
   final _searchField = TextEditingController();
@@ -124,12 +125,14 @@ class _FieldScreenState extends State<FieldScreen> {
   String _lastCallsign = '';
 
   TrafficKind? get _activeFilter => _page == 1 ? TrafficKind.report : _filter;
+  bool get _groupsOnly => _groups.isNotEmpty;
 
   @override
   void initState() {
     super.initState();
     _entries = _read();
     DisplayPrefs.hideSnr.addListener(_snrChanged);
+    DisplayPrefs.hideHeartbeats.addListener(_snrChanged);
     BlockList.blocked.addListener(_blockedChanged);
     _session.onBackgroundWork = _background.pulseWakeLock;
     _directed.onBackgroundWork = _background.pulseWakeLock;
@@ -230,7 +233,7 @@ class _FieldScreenState extends State<FieldScreen> {
     if (!mounted) return;
     setState(() {
       _savedGroups = groups;
-      if (_group != null && !groups.contains(_group)) _group = null;
+      _groups = _groups.intersection(groups.toSet());
     });
   }
 
@@ -250,7 +253,7 @@ class _FieldScreenState extends State<FieldScreen> {
       tooltip: 'More traffic types',
       onSelected: (kind) {
         _filter = kind;
-        _groupsOnly = false;
+        _groups = {};
         _refresh(reset: true);
       },
       itemBuilder: (_) => [
@@ -263,31 +266,51 @@ class _FieldScreenState extends State<FieldScreen> {
         deleteIcon: const Icon(Icons.arrow_drop_down),
         onDeleted: null,
         side: active ? BorderSide.none : null,
+        color: active
+            ? WidgetStatePropertyAll(
+                Theme.of(context).colorScheme.secondaryContainer,
+              )
+            : null,
       ),
     );
   }
 
-  /// A chip that opens a menu of "All groups" and each saved group.
+  String get _groupLabel => switch (_groups.length) {
+    0 => 'Groups',
+    1 => _groups.single,
+    _ when _groups.length == _savedGroups.length => 'My groups',
+    final n => '$n groups',
+  };
+
+  /// A chip that filters to the operator's saved groups. Each group in the
+  /// menu toggles on or off, so several can be shown together.
   Widget _groupFilter() => PopupMenuButton<String>(
-    tooltip: 'Group messages',
+    tooltip: 'Group traffic',
     onOpened: _loadGroups,
     onSelected: (value) {
       if (value == '\u0000off') {
-        _groupsOnly = false;
-        _group = null;
+        _groups = {};
       } else if (value == '\u0000manage') {
         _fieldAction(_FieldAction.groups);
         return;
+      } else if (value == '\u0000all') {
+        _groups = _savedGroups.toSet();
       } else {
-        _groupsOnly = true;
-        _group = value == '\u0000all' ? null : value;
+        _groups = _groups.contains(value)
+            ? ({..._groups}..remove(value))
+            : {..._groups, value};
       }
       _refresh(reset: true);
     },
     itemBuilder: (_) => [
-      const PopupMenuItem(value: '\u0000all', child: Text('All groups')),
+      if (_savedGroups.length > 1)
+        const PopupMenuItem(value: '\u0000all', child: Text('All my groups')),
       for (final group in _savedGroups)
-        PopupMenuItem(value: group, child: Text(group)),
+        CheckedPopupMenuItem(
+          value: group,
+          checked: _groups.contains(group),
+          child: Text(group),
+        ),
       const PopupMenuDivider(),
       if (_groupsOnly)
         const PopupMenuItem(
@@ -297,20 +320,27 @@ class _FieldScreenState extends State<FieldScreen> {
       const PopupMenuItem(value: '\u0000manage', child: Text('Manage groups…')),
     ],
     child: Chip(
-      label: Text(_groupsOnly ? (_group ?? 'All groups') : 'Groups'),
+      label: Text(_groupLabel),
       avatar: _groupsOnly ? const Icon(Icons.check, size: 16) : null,
       deleteIcon: const Icon(Icons.arrow_drop_down),
       onDeleted: null,
       side: _groupsOnly ? BorderSide.none : null,
+      color: _groupsOnly
+          ? WidgetStatePropertyAll(
+              Theme.of(context).colorScheme.secondaryContainer,
+            )
+          : null,
     ),
   );
 
   Future<List<TrafficEntry>> _read() => _session.log.entries(
     kind: _activeFilter,
-    groupsOnly: _page == 0 && _groupsOnly,
-    group: _page == 0 && _groupsOnly ? _group : null,
+    groups: _page == 0 ? _groups : const {},
     query: _page >= 2 ? '' : _query,
     hideSnr: DisplayPrefs.hideSnr.value,
+    hideHeartbeats:
+        DisplayPrefs.hideHeartbeats.value &&
+        _activeFilter != TrafficKind.heartbeat,
     blocked: BlockList.blocked.value,
     limit: _limit + 1,
   );
@@ -333,6 +363,7 @@ class _FieldScreenState extends State<FieldScreen> {
   @override
   void dispose() {
     DisplayPrefs.hideSnr.removeListener(_snrChanged);
+    DisplayPrefs.hideHeartbeats.removeListener(_snrChanged);
     BlockList.blocked.removeListener(_blockedChanged);
     _session.removeListener(_sessionChanged);
     _background.removeListener(_backgroundChanged);
@@ -660,8 +691,7 @@ class _FieldScreenState extends State<FieldScreen> {
                             selected: !_groupsOnly && _filter == null,
                             onSelected: (_) {
                               _filter = null;
-                              _groupsOnly = false;
-                              _group = null;
+                              _groups = {};
                               _refresh(reset: true);
                             },
                           ),
@@ -672,7 +702,7 @@ class _FieldScreenState extends State<FieldScreen> {
                                 !_groupsOnly && _filter == TrafficKind.directed,
                             onSelected: (_) {
                               _filter = TrafficKind.directed;
-                              _groupsOnly = false;
+                              _groups = {};
                               _refresh(reset: true);
                             },
                           ),
@@ -769,7 +799,7 @@ class _FieldScreenState extends State<FieldScreen> {
   );
 
   Widget _logView() => FutureBuilder(
-    key: ValueKey((_activeFilter, _groupsOnly, _group, _query)),
+    key: ValueKey((_activeFilter, _groups.join(','), _query)),
     future: _entries,
     builder: (context, snapshot) {
       if (snapshot.hasError) {

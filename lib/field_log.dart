@@ -594,10 +594,10 @@ class FieldLog {
 
   Future<List<TrafficEntry>> entries({
     TrafficKind? kind,
-    bool groupsOnly = false,
-    String? group,
+    Iterable<String> groups = const [],
     String query = '',
     bool hideSnr = false,
+    bool hideHeartbeats = false,
     Set<String> blocked = const {},
     required int limit,
   }) async {
@@ -614,11 +614,14 @@ class FieldLog {
         "UPPER(TRIM(body)) GLOB 'HEARTBEAT SNR [-+0-9]*')",
       );
     }
-    if (group != null) {
-      where.add("kind = 'message' AND target = ?");
-      args.add(group);
-    } else if (groupsOnly) {
-      where.add("kind = 'message' AND target LIKE '@%'");
+    if (hideHeartbeats) where.add("kind != 'heartbeat'");
+    final wanted = {for (final group in groups) group.toUpperCase()};
+    if (wanted.isNotEmpty) {
+      where.add(
+        "UPPER(target) IN "
+        "(${List.filled(wanted.length, '?').join(',')})",
+      );
+      args.addAll(wanted);
     } else if (kind != null) {
       where.add('kind = ?');
       args.add(kind.name);
