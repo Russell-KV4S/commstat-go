@@ -259,8 +259,8 @@ class DisplayPrefs {
   static const _hideSnrKey = 'hide_snr';
   static const _hideHeartbeatsKey = 'hide_heartbeats';
 
-  /// Hides signal reports: the dB figure on items and the "SNR -12" replies
-  /// in the traffic list.
+  /// Hides signal reports: the dB figure on items, and "SNR?" queries and
+  /// "SNR -12" replies in the traffic list.
   static final hideSnr = ValueNotifier<bool>(false);
 
   /// Leaves heartbeats out of the traffic list, unless that type is picked.
@@ -423,7 +423,7 @@ class AppearanceScreen extends StatelessWidget {
                 title: const Text('Hide SNR'),
                 subtitle: const Text(
                   'Hide signal reports: the dB figure on items and '
-                  'SNR-only replies in the traffic list',
+                  'SNR queries and replies in the traffic list',
                 ),
                 value: hide,
                 onChanged: DisplayPrefs.setHideSnr,

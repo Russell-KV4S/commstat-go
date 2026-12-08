@@ -608,10 +608,16 @@ class FieldLog {
       args.addAll(calls);
     }
     if (hideSnr) {
-      // Signal reports such as "SNR -12" or "HEARTBEAT SNR +03".
+      // Signal reports such as "SNR -12" or "HEARTBEAT SNR +03", and SNR
+      // queries: text that is only "SNR?", repeated or not, with the
+      // destination and JS8Call's end-of-message diamond, such as
+      // "SNR? @AMRRON SNR? ♢".
       where.add(
         "NOT (UPPER(TRIM(body)) GLOB 'SNR [-+0-9]*' OR "
-        "UPPER(TRIM(body)) GLOB 'HEARTBEAT SNR [-+0-9]*')",
+        "UPPER(TRIM(body)) GLOB 'HEARTBEAT SNR [-+0-9]*' OR "
+        "(INSTR(UPPER(body), 'SNR?') > 0 AND TRIM(REPLACE(REPLACE(REPLACE("
+        "REPLACE(REPLACE(UPPER(body), 'SNR?', ''), '♢', ''), '♦', ''), "
+        "'◊', ''), UPPER(target), '')) = ''))",
       );
     }
     if (hideHeartbeats) where.add("kind != 'heartbeat'");
