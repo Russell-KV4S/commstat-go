@@ -23,7 +23,9 @@ class BackgroundMode extends ChangeNotifier {
 
   void pulseWakeLock() {
     if (!_closed && enabled && available) {
-      unawaited(_channel.invokeMethod<void>('pulseWakeLock').catchError((Object _) {}));
+      unawaited(
+        _channel.invokeMethod<void>('pulseWakeLock').catchError((Object _) {}),
+      );
     }
   }
 

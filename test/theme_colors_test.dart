@@ -89,21 +89,24 @@ void main() {
     await DisplayPrefs.setHideSnr(false);
   });
 
-  test('ThemeController.load notifies once when choice and overrides load', () async {
-    SharedPreferences.setMockInitialValues({});
-    final setup = ThemeController();
-    await setup.select(AppThemeChoice.nord);
-    await setup.setColor(
-      AppThemeChoice.nord,
-      ThemeColor.accent,
-      const Color(0xff00ff00),
-    );
+  test(
+    'ThemeController.load notifies once when choice and overrides load',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final setup = ThemeController();
+      await setup.select(AppThemeChoice.nord);
+      await setup.setColor(
+        AppThemeChoice.nord,
+        ThemeColor.accent,
+        const Color(0xff00ff00),
+      );
 
-    final controller = ThemeController();
-    var notifications = 0;
-    controller.addListener(() => notifications++);
-    await controller.load();
-    expect(controller.choice, AppThemeChoice.nord);
-    expect(notifications, 1);
-  });
+      final controller = ThemeController();
+      var notifications = 0;
+      controller.addListener(() => notifications++);
+      await controller.load();
+      expect(controller.choice, AppThemeChoice.nord);
+      expect(notifications, 1);
+    },
+  );
 }

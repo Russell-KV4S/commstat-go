@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 
+import 'moderation.dart';
 import 'operator_options.dart';
 import 'station_grid.dart';
 import 'traffic.dart';
@@ -21,6 +22,7 @@ class FieldAlerts {
     bool allReports = false,
   }) async {
     if (entry.direction != Direction.received) return false;
+    if (BlockList.isBlocked(entry.sender)) return false;
     if (DateTime.now().toUtc().difference(entry.time).abs() >
         const Duration(minutes: 30)) {
       return false;

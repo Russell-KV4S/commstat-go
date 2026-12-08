@@ -40,8 +40,7 @@ class DirectedFollower extends ChangeNotifier {
     _start();
   }
 
-  void setActive(bool value) =>
-      setMode(active: value, inBackground: false);
+  void setActive(bool value) => setMode(active: value, inBackground: false);
 
   void setMode({required bool active, required bool inBackground}) {
     final changed = _active != active || _inBackground != inBackground;

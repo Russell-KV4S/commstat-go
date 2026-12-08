@@ -1,8 +1,8 @@
 # CommStat Go — Project Specification & Engineering Guide
 ### Cross-platform JS8Call & CommStat mobile field companion (Flutter / Android / iOS)
 
-> **Last updated 2026-12-07.** **0.9.6+35** (latest source; `flutter analyze` clean, 48 tests pass, `commstat-go-0.9.6-debug.apk` built; last signed Play `.aab` is `0.9.6+35`, in the Closed testing - Alpha draft).
-> **Version highlights:** `0.9.6` bug-fix & battery overhaul (removed permanent wake/Wi-Fi locks in `KeepAliveService` in favor of bounded 5 s pulses, O(1) `FileChannel` seek + `stat` fast-path and adaptive polling/backoff in `DirectedFollower`, SMB inner timeout teardown, `Js8Client` health probes/timeout teardown/background pause, `BackboneBatch` `MESSAGES::` blank-line & `messages:$id` link fixes, `MSG` classification fix, 30-min alert window, SQL `COUNT(*)` unread mail, SQLite WAL, FNV-1a `tileFolderId`, antimeridian tile math, pooled `HttpClient`, paused off-screen timers, persistent tabs); `0.9.5` Hide SNR switch; `0.9.4` About screen; `0.9.1–0.9.3` 16 themes + per-theme RGB/hex color overrides; `0.9.0` main screen redesign & one-button StatRep send; `0.8.0–0.8.8` Brevity V2.0 builder & full-verse decoder, Radio/Internet badges, Groups & last-used defaults, search & Exit, message-sender shortcuts; `0.7.0–0.7.6` Mailbox, Alert on every StatRep, OSM/custom street map + 300 MB cache + offline area download + distance/bearing, station speed control removed, Buy Me a Coffee card; `0.6.0–0.6.2` SMB 1/2.1 network share linking & Android `KeepAliveService` foreground service.
+> **Last updated 2026-12-07.** **0.9.7+36** (latest source; `flutter analyze` clean, 55 tests pass, `commstat-go-0.9.7-debug.apk` and signed `0.9.7+36` `.aab` built; the Closed testing - Alpha draft still holds `0.9.6+35` until the operator uploads 0.9.7).
+> **Version highlights:** `0.9.7` Report and Block tools for Play's user-generated content policy (`lib/moderation.dart`: Report emails the developer's Play contact address with the item and a reason; Block hides a base callsign from traffic, StatReps, mailbox, unread badge, map and alerts; menu > Blocked stations to unblock); `0.9.6` bug-fix & battery overhaul (removed permanent wake/Wi-Fi locks in `KeepAliveService` in favor of bounded 5 s pulses, O(1) `FileChannel` seek + `stat` fast-path and adaptive polling/backoff in `DirectedFollower`, SMB inner timeout teardown, `Js8Client` health probes/timeout teardown/background pause, `BackboneBatch` `MESSAGES::` blank-line & `messages:$id` link fixes, `MSG` classification fix, 30-min alert window, SQL `COUNT(*)` unread mail, SQLite WAL, FNV-1a `tileFolderId`, antimeridian tile math, pooled `HttpClient`, paused off-screen timers, persistent tabs); `0.9.5` Hide SNR switch; `0.9.4` About screen; `0.9.1–0.9.3` 16 themes + per-theme RGB/hex color overrides; `0.9.0` main screen redesign & one-button StatRep send; `0.8.0–0.8.8` Brevity V2.0 builder & full-verse decoder, Radio/Internet badges, Groups & last-used defaults, search & Exit, message-sender shortcuts; `0.7.0–0.7.6` Mailbox, Alert on every StatRep, OSM/custom street map + 300 MB cache + offline area download + distance/bearing, station speed control removed, Buy Me a Coffee card; `0.6.0–0.6.2` SMB 1/2.1 network share linking & Android `KeepAliveService` foreground service.
 
 ---
 
@@ -32,7 +32,7 @@ CommStat Go is an independent, offline-first Flutter mobile field companion for 
 
 ---
 
-## 2. Status & verification snapshot (`0.9.6+35`)
+## 2. Status & verification snapshot (`0.9.7+36`)
 
 | Area | Implemented behavior | Verification state |
 | --- | --- | --- |
@@ -46,7 +46,8 @@ CommStat Go is an independent, offline-first Flutter mobile field companion for 
 | Offline & Street Station Map (`lib/map_tiles.dart`, `lib/station_grid.dart`, `lib/station_map.dart`, `lib/offline_map_screen.dart`) | Bundled 85 Natural Earth tiles (zooms 0–3) + optional OSM/custom HTTPS street tiles cached up to 300 MB (FNV-1a folders, pooled `HttpClient`, in-flight dedup, antimeridian math), custom-server area downloader, `My grid square`, station search, great-circle distance & bearing | Unit-tested (`map_test.dart`); emulator-checked for OSM/cache/search/distance; **area download & real-device offline pending** |
 | Headline Feed & Marquee (`lib/news_feed.dart`, `lib/news_marquee.dart`) | Opt-in HTTPS RSS/Atom presets (BBC World, Al Jazeera, NPR) or custom URL, pooled `HttpClient`, cached offline, rotates only while Traffic is visible | Code-complete; **live feed device check pending** |
 | Alerts & Background Mode (`lib/field_alerts.dart`, `lib/background_mode.dart`, `KeepAliveService.kt`) | Priority StatReps, `Alert on every StatRep`, bulletins, callsign mentions (30-min window); Android `connectedDevice` foreground service with **Exit** action & bounded 5 s wake-lock pulses | Foreground service verified on Android 16 emulator (`0.6.1`); **0.9.6 pulse/Exit changes & real-phone battery/screen-off testing pending** |
-| CommStat Backbone (`lib/backbone.dart`, `lib/station_session.dart`) | Opt-in 3-min foreground/alert polling, **Sync now**, independent `data`/`messages` cursors, pooled `HttpClient`, `CommStat Go/0.9.6` user-agent | Batch parsing unit-tested; **live `commstat.app` sync/publish pending** |
+| CommStat Backbone (`lib/backbone.dart`, `lib/station_session.dart`) | Opt-in 3-min foreground/alert polling, **Sync now**, independent `data`/`messages` cursors, pooled `HttpClient`, `CommStat Go/0.9.7` user-agent | Batch parsing unit-tested; **live `commstat.app` sync/publish pending** |
+| Report & Block (`lib/moderation.dart`) | Report and Block buttons on received items (traffic detail, message detail); Report opens a prefilled email to the developer's Play contact address (`reportAddress`; copied to the clipboard if no email app) with an optional block; blocks stored in shared_preferences as base callsigns and applied in SQL (`entries`, `mailbox`, `unreadMailCount`, `stations`) and in `FieldAlerts`; menu > Blocked stations | Unit/widget-tested (`moderation_test.dart`); **real-device email intent pending** |
 | Themes, About & Support (`lib/app_theme.dart`, `lib/about_screen.dart`, `lib/privacy_screen.dart`, `lib/support_card.dart`) | 16 themes + per-theme RGB/hex overrides & reset, About (`package_info_plus`), Privacy & data, optional Buy Me a Coffee card | Unit/widget-tested (`theme_colors_test.dart`, `about_test.dart`, `support_card_test.dart`) |
 
 ---
@@ -124,7 +125,7 @@ CommStat Go is an independent, offline-first Flutter mobile field companion for 
 ## 7. Open & held items
 
 - **Open for Google Play Closed Testing:**
-  - In-app **Report content** (`mailto:`) and **Hide callsign** (local block) tools if required by Play UGC policy (`../PLAY_ANSWERS_DRAFT.md`).
+  - Done in 0.9.7: in-app **Report** (`mailto:` to the Play contact address) and **Block** (local) tools for Play's UGC policy. Upload the 0.9.7 bundle to the draft in place of 0.9.6.
   - Play Console declarations for post-`0.5.1` features: `FOREGROUND_SERVICE_CONNECTED_DEVICE` + demo video, street-map Data safety check, Buy Me a Coffee card decision (keep vs. build-flag out on Play).
   - Done December 7, 2026: signed `0.9.6+35` `.aab` built and put in the **Closed testing - Alpha** draft (saved, not sent for review). Still to finish: the testers' opt-in and sending for review (`commstat-go-testers@googlegroups.com`, 12+ testers for 14 days).
 - **Held items (do not start unless the owner asks):**

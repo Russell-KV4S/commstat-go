@@ -188,8 +188,9 @@ Future<Uint8List> fetchTile(String template, int z, int x, int y) {
     try {
       final request = await _tileClient.getUrl(Uri.parse(url));
       request.headers.set(HttpHeaders.userAgentHeader, _userAgent);
-      final response =
-          await request.close().timeout(const Duration(seconds: 15));
+      final response = await request.close().timeout(
+        const Duration(seconds: 15),
+      );
       if (response.statusCode != HttpStatus.ok) {
         await response.drain<void>();
         throw HttpException('Tile server returned ${response.statusCode}.');

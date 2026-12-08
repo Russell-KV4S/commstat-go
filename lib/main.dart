@@ -12,6 +12,7 @@ import 'field_log.dart';
 import 'js8_client.dart';
 import 'mail_message.dart';
 import 'mailbox_screen.dart';
+import 'moderation.dart';
 import 'about_screen.dart';
 import 'news_marquee.dart';
 import 'operator_options.dart';
@@ -43,6 +44,7 @@ class _CommStatGoState extends State<CommStatGo> {
     super.initState();
     unawaited(_themes.load());
     unawaited(DisplayPrefs.load());
+    unawaited(BlockList.load());
   }
 
   @override
@@ -58,7 +60,9 @@ class _CommStatGoState extends State<CommStatGo> {
       final choice = _themes.choice;
       final follows = choice == AppThemeChoice.system;
       final colors = _themes.overridesFor(choice);
-      final fixed = follows ? null : buildTheme(choice, Brightness.light, colors);
+      final fixed = follows
+          ? null
+          : buildTheme(choice, Brightness.light, colors);
       return MaterialApp(
         title: 'CommStat Go',
         debugShowCheckedModeBanner: false,
@@ -79,6 +83,7 @@ enum _FieldAction {
   operator,
   groups,
   appearance,
+  blocked,
   privacy,
   about,
   exit,
@@ -111,7 +116,10 @@ class _FieldScreenState extends State<FieldScreen> {
   var _page = 0;
   var _limit = 50;
   bool _importing = false;
-  bool _visible = true, _uiDirty = false, _mailVisited = false, _mapVisited = false;
+  bool _visible = true,
+      _uiDirty = false,
+      _mailVisited = false,
+      _mapVisited = false;
   int _unreadMail = 0;
   String _lastCallsign = '';
 
@@ -122,6 +130,7 @@ class _FieldScreenState extends State<FieldScreen> {
     super.initState();
     _entries = _read();
     DisplayPrefs.hideSnr.addListener(_snrChanged);
+    BlockList.blocked.addListener(_blockedChanged);
     _session.onBackgroundWork = _background.pulseWakeLock;
     _directed.onBackgroundWork = _background.pulseWakeLock;
     _session.addListener(_sessionChanged);
@@ -302,6 +311,7 @@ class _FieldScreenState extends State<FieldScreen> {
     group: _page == 0 && _groupsOnly ? _group : null,
     query: _page >= 2 ? '' : _query,
     hideSnr: DisplayPrefs.hideSnr.value,
+    blocked: BlockList.blocked.value,
     limit: _limit + 1,
   );
 
@@ -314,9 +324,16 @@ class _FieldScreenState extends State<FieldScreen> {
     if (mounted) _refresh(reset: true);
   }
 
+  void _blockedChanged() {
+    if (!mounted) return;
+    _refresh(reset: true);
+    unawaited(_refreshMail());
+  }
+
   @override
   void dispose() {
     DisplayPrefs.hideSnr.removeListener(_snrChanged);
+    BlockList.blocked.removeListener(_blockedChanged);
     _session.removeListener(_sessionChanged);
     _background.removeListener(_backgroundChanged);
     _refreshTimer?.cancel();
@@ -448,6 +465,11 @@ class _FieldScreenState extends State<FieldScreen> {
         );
       case _FieldAction.exit:
         _exit();
+      case _FieldAction.blocked:
+        Navigator.push<void>(
+          context,
+          MaterialPageRoute(builder: (_) => const BlockedStationsScreen()),
+        );
       case _FieldAction.privacy:
         Navigator.push<void>(
           context,
@@ -544,6 +566,10 @@ class _FieldScreenState extends State<FieldScreen> {
                 const PopupMenuItem(
                   value: _FieldAction.directedLog,
                   child: Text('DIRECTED.TXT'),
+                ),
+                const PopupMenuItem(
+                  value: _FieldAction.blocked,
+                  child: Text('Blocked stations'),
                 ),
                 const PopupMenuItem(
                   value: _FieldAction.privacy,
@@ -966,7 +992,9 @@ class _TrafficDetail extends StatelessWidget {
             Text('Wire text', style: Theme.of(context).textTheme.titleSmall),
             const SizedBox(height: 6),
             SelectableText(entry.raw),
+            const SizedBox(height: 16),
           ],
+          ModerationActions(entry: entry, me: me),
         ],
       ),
     );

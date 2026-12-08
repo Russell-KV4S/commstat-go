@@ -166,10 +166,27 @@ class FieldLog {
     );
   }
 
-  Future<int> unreadMailCount(String callsign) async {
+  /// A clause leaving out rows sent by [blocked] stations, or null.
+  static (String, List<Object?>)? _notBlocked(
+    Set<String> blocked, [
+    String column = 'sender',
+  ]) {
+    if (blocked.isEmpty) return null;
+    final marks = List.filled(blocked.length, '?').join(', ');
+    return (
+      "UPPER(CASE WHEN INSTR($column, '/') > 0 THEN SUBSTR($column, 1, INSTR($column, '/') - 1) ELSE $column END) NOT IN ($marks)",
+      blocked.toList(),
+    );
+  }
+
+  Future<int> unreadMailCount(
+    String callsign, {
+    Set<String> blocked = const {},
+  }) async {
     final trimmed = callsign.trim();
     if (trimmed.isEmpty) return 0;
     final base = trimmed.split('/').first.toUpperCase();
+    final hidden = _notBlocked(blocked, 't.sender');
     final rows = await (await _database).rawQuery(
       '''
       SELECT COUNT(*) AS count FROM traffic t
@@ -178,8 +195,9 @@ class FieldLog {
         AND NOT t.target LIKE '@%'
         AND UPPER(CASE WHEN INSTR(t.sender, '/') > 0 THEN SUBSTR(t.sender, 1, INSTR(t.sender, '/') - 1) ELSE t.sender END) != ?
         AND UPPER(CASE WHEN INSTR(t.target, '/') > 0 THEN SUBSTR(t.target, 1, INSTR(t.target, '/') - 1) ELSE t.target END) = ?
+        ${hidden == null ? '' : 'AND ${hidden.$1}'}
       ''',
-      [TrafficKind.message.name, base, base],
+      [TrafficKind.message.name, base, base, ...?hidden?.$2],
     );
     return Sqflite.firstIntValue(rows) ?? 0;
   }
@@ -188,11 +206,15 @@ class FieldLog {
       (await _database).delete('traffic', where: 'id = ?', whereArgs: [id]);
 
   /// Messages with their row ids, newest first.
-  Future<List<(int, TrafficEntry)>> mailbox({required int limit}) async {
+  Future<List<(int, TrafficEntry)>> mailbox({
+    required int limit,
+    Set<String> blocked = const {},
+  }) async {
+    final hidden = _notBlocked(blocked);
     final rows = await (await _database).query(
       'traffic',
-      where: 'kind = ?',
-      whereArgs: [TrafficKind.message.name],
+      where: hidden == null ? 'kind = ?' : 'kind = ? AND ${hidden.$1}',
+      whereArgs: [TrafficKind.message.name, ...?hidden?.$2],
       orderBy: 'time DESC, id DESC',
       limit: limit,
     );
@@ -444,11 +466,15 @@ class FieldLog {
     );
     final resolved =
         stream ??
-        (rows.isNotEmpty &&
-                rows.single['kind'] == TrafficKind.message.name
+        (rows.isNotEmpty && rows.single['kind'] == TrafficKind.message.name
             ? BackboneStream.messages
             : BackboneStream.data);
-    await _link(transaction, TrafficSource.backbone, '${resolved.name}:$serverId', id);
+    await _link(
+      transaction,
+      TrafficSource.backbone,
+      '${resolved.name}:$serverId',
+      id,
+    );
     if (rows.isNotEmpty) {
       await _observe(transaction, TrafficEntry.fromRow(rows.single));
     }
@@ -525,10 +551,12 @@ class FieldLog {
         }
       });
 
-  Future<List<StationPin>> stations() async {
+  Future<List<StationPin>> stations({Set<String> blocked = const {}}) async {
+    final hidden = _notBlocked(blocked, 'callsign');
     final rows = await (await _database).query(
       'stations',
-      where: "grid != ''",
+      where: hidden == null ? "grid != ''" : "grid != '' AND ${hidden.$1}",
+      whereArgs: hidden?.$2,
       orderBy: 'callsign',
     );
     return rows.map(StationPin.fromRow).toList(growable: false);
@@ -570,10 +598,15 @@ class FieldLog {
     String? group,
     String query = '',
     bool hideSnr = false,
+    Set<String> blocked = const {},
     required int limit,
   }) async {
     final where = <String>[];
     final args = <Object?>[];
+    if (_notBlocked(blocked) case (final clause, final calls)?) {
+      where.add(clause);
+      args.addAll(calls);
+    }
     if (hideSnr) {
       // Signal reports such as "SNR -12" or "HEARTBEAT SNR +03".
       where.add(

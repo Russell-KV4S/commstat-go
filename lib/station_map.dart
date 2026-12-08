@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'field_log.dart';
 import 'map_tiles.dart';
+import 'moderation.dart';
 import 'offline_map_screen.dart';
 import 'station_grid.dart';
 
@@ -48,7 +49,8 @@ class _StationMapState extends State<StationMap> {
   @override
   void initState() {
     super.initState();
-    _stations = widget.log.stations();
+    _stations = widget.log.stations(blocked: BlockList.blocked.value);
+    BlockList.blocked.addListener(_reload);
     unawaited(_settings.load());
     unawaited(_openCache());
     _subscription = widget.changes.listen((_) {
@@ -126,10 +128,13 @@ class _StationMapState extends State<StationMap> {
     );
   }
 
-  void _reload() => setState(() => _stations = widget.log.stations());
+  void _reload() => setState(
+    () => _stations = widget.log.stations(blocked: BlockList.blocked.value),
+  );
 
   @override
   void dispose() {
+    BlockList.blocked.removeListener(_reload);
     _debounce?.cancel();
     unawaited(_subscription.cancel());
     _controller.dispose();
@@ -554,8 +559,7 @@ class _MyGridDialogState extends State<_MyGridDialog> {
       decoration: InputDecoration(
         labelText: 'Maidenhead grid',
         helperMaxLines: 3,
-        helperText:
-            'For example EM63 or EM63ab. Leave empty to use your last reported grid.',
+        helperText: 'For example EM63 or EM63ab. Leave empty to use your last reported grid.',
         errorText: _error,
       ),
     ),
