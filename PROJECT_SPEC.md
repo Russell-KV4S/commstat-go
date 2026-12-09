@@ -133,5 +133,5 @@ CommStat Go is an independent, offline-first Flutter mobile field companion for 
   - Done December 7, 2026: signed `0.9.7+36` `.aab` in the **Closed testing - Alpha** draft (saved, not sent for review). Still to finish: the testers' opt-in and sending for review (`commstat-go-testers@googlegroups.com`, 12+ testers for 14 days).
 - **Held items (do not start unless the owner asks):**
   - AmRRON StatRep 4.0 (needs real sample messages).
-  - Outreach message to upstream maintainer Manuel Ochoa (N0DDK).
+  - Outreach message to upstream maintainer Manuel Ochoa (N0DDK): sent 2026-12-08 to commstat@proton.me; awaiting reply.
   - Live phone, JS8Call/RF, SMB share, notification, and `commstat.app` backbone testing.
