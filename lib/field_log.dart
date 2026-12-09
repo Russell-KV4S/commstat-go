@@ -598,6 +598,7 @@ class FieldLog {
     String query = '',
     bool hideSnr = false,
     bool hideHeartbeats = false,
+    bool hideAcks = false,
     Set<String> blocked = const {},
     required int limit,
   }) async {
@@ -621,6 +622,19 @@ class FieldLog {
       );
     }
     if (hideHeartbeats) where.add("kind != 'heartbeat'");
+    if (hideAcks) {
+      // Bare acknowledgements: text that is only ACK, repeated or not, with
+      // the destination, the sender and JS8Call's end-of-message diamond,
+      // such as "ACK K4THR ACK ◊". The callsigns go first, so one with ACK
+      // in it (W1ACK) is neither cut apart nor taken for an ACK.
+      const calls =
+          "REPLACE(REPLACE(UPPER(body), UPPER(target), ''), UPPER(sender), '')";
+      where.add(
+        "NOT (INSTR($calls, 'ACK') > 0 AND TRIM(REPLACE(REPLACE(REPLACE("
+        "REPLACE(REPLACE($calls, 'ACK', ''), '♢', ''), '♦', ''), '◊', ''), "
+        "':', '')) = '')",
+      );
+    }
     final wanted = {for (final group in groups) group.toUpperCase()};
     if (wanted.isNotEmpty) {
       where.add(

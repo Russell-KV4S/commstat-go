@@ -258,6 +258,7 @@ class DisplayPrefs {
   DisplayPrefs._();
   static const _hideSnrKey = 'hide_snr';
   static const _hideHeartbeatsKey = 'hide_heartbeats';
+  static const _hideAcksKey = 'hide_acks';
 
   /// Hides signal reports: the dB figure on items, and "SNR?" queries and
   /// "SNR -12" replies in the traffic list.
@@ -266,11 +267,16 @@ class DisplayPrefs {
   /// Leaves heartbeats out of the traffic list, unless that type is picked.
   static final hideHeartbeats = ValueNotifier<bool>(false);
 
+  /// Leaves bare acknowledgements, such as "ACK K4THR ACK ◊", out of the
+  /// traffic list.
+  static final hideAcks = ValueNotifier<bool>(false);
+
   static Future<void> load() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       hideSnr.value = prefs.getBool(_hideSnrKey) ?? false;
       hideHeartbeats.value = prefs.getBool(_hideHeartbeatsKey) ?? false;
+      hideAcks.value = prefs.getBool(_hideAcksKey) ?? false;
     } catch (_) {
       // Signal reports stay visible.
     }
@@ -292,6 +298,15 @@ class DisplayPrefs {
         _hideHeartbeatsKey,
         value,
       );
+    } catch (_) {
+      // The choice still applies for this session.
+    }
+  }
+
+  static Future<void> setHideAcks(bool value) async {
+    hideAcks.value = value;
+    try {
+      await (await SharedPreferences.getInstance()).setBool(_hideAcksKey, value);
     } catch (_) {
       // The choice still applies for this session.
     }
@@ -439,6 +454,18 @@ class AppearanceScreen extends StatelessWidget {
                 ),
                 value: hide,
                 onChanged: DisplayPrefs.setHideHeartbeats,
+              ),
+            ),
+            ValueListenableBuilder<bool>(
+              valueListenable: DisplayPrefs.hideAcks,
+              builder: (context, hide, _) => SwitchListTile(
+                title: const Text('Hide ACKs'),
+                subtitle: const Text(
+                  'Leave bare acknowledgements, such as "ACK K4THR ACK", '
+                  'out of the traffic list',
+                ),
+                value: hide,
+                onChanged: DisplayPrefs.setHideAcks,
               ),
             ),
             const Divider(),

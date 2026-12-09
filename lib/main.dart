@@ -133,6 +133,7 @@ class _FieldScreenState extends State<FieldScreen> {
     _entries = _read();
     DisplayPrefs.hideSnr.addListener(_snrChanged);
     DisplayPrefs.hideHeartbeats.addListener(_snrChanged);
+    DisplayPrefs.hideAcks.addListener(_snrChanged);
     BlockList.blocked.addListener(_blockedChanged);
     _session.onBackgroundWork = _background.pulseWakeLock;
     _directed.onBackgroundWork = _background.pulseWakeLock;
@@ -341,6 +342,7 @@ class _FieldScreenState extends State<FieldScreen> {
     hideHeartbeats:
         DisplayPrefs.hideHeartbeats.value &&
         _activeFilter != TrafficKind.heartbeat,
+    hideAcks: DisplayPrefs.hideAcks.value,
     blocked: BlockList.blocked.value,
     limit: _limit + 1,
   );
@@ -364,6 +366,7 @@ class _FieldScreenState extends State<FieldScreen> {
   void dispose() {
     DisplayPrefs.hideSnr.removeListener(_snrChanged);
     DisplayPrefs.hideHeartbeats.removeListener(_snrChanged);
+    DisplayPrefs.hideAcks.removeListener(_snrChanged);
     BlockList.blocked.removeListener(_blockedChanged);
     _session.removeListener(_sessionChanged);
     _background.removeListener(_backgroundChanged);

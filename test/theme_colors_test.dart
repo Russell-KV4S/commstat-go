@@ -89,6 +89,15 @@ void main() {
     await DisplayPrefs.setHideSnr(false);
   });
 
+  test('Hide ACKs is remembered', () async {
+    SharedPreferences.setMockInitialValues({});
+    await DisplayPrefs.setHideAcks(true);
+    DisplayPrefs.hideAcks.value = false;
+    await DisplayPrefs.load();
+    expect(DisplayPrefs.hideAcks.value, isTrue);
+    await DisplayPrefs.setHideAcks(false);
+  });
+
   test(
     'ThemeController.load notifies once when choice and overrides load',
     () async {
