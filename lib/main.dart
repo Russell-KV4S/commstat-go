@@ -19,6 +19,7 @@ import 'operator_options.dart';
 import 'operator_screen.dart';
 import 'privacy_screen.dart';
 import 'report_form.dart';
+import 'rfi_watch_floor_screen.dart';
 import 'station_map.dart';
 import 'station_session.dart';
 import 'statrep.dart';
@@ -79,6 +80,7 @@ class _CommStatGoState extends State<CommStatGo> {
 
 enum _FieldAction {
   connection,
+  watchFloor,
   directedLog,
   operator,
   groups,
@@ -467,6 +469,13 @@ class _FieldScreenState extends State<FieldScreen> {
     switch (action) {
       case _FieldAction.connection:
         _connection();
+      case _FieldAction.watchFloor:
+        Navigator.push<void>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => RfiWatchFloorScreen(session: _session),
+          ),
+        );
       case _FieldAction.directedLog:
         Navigator.push<void>(
           context,
@@ -597,6 +606,10 @@ class _FieldScreenState extends State<FieldScreen> {
                   child: Text('Appearance'),
                 ),
                 const PopupMenuDivider(),
+                const PopupMenuItem(
+                  value: _FieldAction.watchFloor,
+                  child: Text('RFI Watch Floor'),
+                ),
                 const PopupMenuItem(
                   value: _FieldAction.directedLog,
                   child: Text('DIRECTED.TXT'),

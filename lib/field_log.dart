@@ -205,6 +205,40 @@ class FieldLog {
   Future<void> deleteRow(int id) async =>
       (await _database).delete('traffic', where: 'id = ?', whereArgs: [id]);
 
+  /// Messages with their row ids and optional backbone global ID, newest first.
+  Future<List<(int, int?, TrafficEntry)>> messageTraffic({
+    int limit = 1000,
+  }) async {
+    final rows = await (await _database).rawQuery(
+      '''
+      SELECT t.*, (
+        SELECT l.identity FROM traffic_links l
+        WHERE l.traffic_id = t.id AND l.source = ?
+        LIMIT 1
+      ) AS backbone_identity
+      FROM traffic t
+      WHERE t.kind = ?
+      ORDER BY t.time DESC, t.id DESC
+      LIMIT ?
+      ''',
+      [TrafficSource.backbone.name, TrafficKind.message.name, limit],
+    );
+    return [
+      for (final row in rows)
+        (
+          row['id'] as int,
+          _parseBackboneId(row['backbone_identity'] as String?),
+          TrafficEntry.fromRow(row),
+        ),
+    ];
+  }
+
+  static int? _parseBackboneId(String? identity) {
+    if (identity == null || identity.isEmpty) return null;
+    final colon = identity.indexOf(':');
+    return int.tryParse(colon >= 0 ? identity.substring(colon + 1) : identity);
+  }
+
   /// Messages with their row ids, newest first.
   Future<List<(int, TrafficEntry)>> mailbox({
     required int limit,
