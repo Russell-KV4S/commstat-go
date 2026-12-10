@@ -436,8 +436,8 @@ class _FieldScreenState extends State<FieldScreen> {
     }
   }
 
-  /// Closes the app. When it is set to keep running in the background, that
-  /// is switched off first so the service does not outlive the app.
+  /// Closes the app. When it is set to keep running in the background, the
+  /// service is stopped first so it does not outlive the app. The setting stays.
   Future<void> _exit() async {
     if (_background.enabled) {
       final confirmed = await showDialog<bool>(
@@ -445,7 +445,7 @@ class _FieldScreenState extends State<FieldScreen> {
         builder: (context) => AlertDialog(
           title: const Text('Exit CommStat Go?'),
           content: const Text(
-            'Background operation is on. Exiting stops it, so new traffic is not received until you open the app and turn it on again.',
+            'Background operation is on. Exiting stops it, so new traffic is not received until you open the app again. The setting stays on.',
           ),
           actions: [
             TextButton(
@@ -460,7 +460,7 @@ class _FieldScreenState extends State<FieldScreen> {
         ),
       );
       if (confirmed != true) return;
-      await _background.set(false);
+      await _background.stop();
     }
     await SystemNavigator.pop();
   }

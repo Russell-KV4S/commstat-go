@@ -25,7 +25,7 @@ class KeepAliveService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            BackgroundPreference.set(this, false)
+            // Exit ends this run only; the saved setting is kept for next launch.
             stopSelf()
             Handler(Looper.getMainLooper()).post { onExitRequested?.invoke() }
             return START_NOT_STICKY

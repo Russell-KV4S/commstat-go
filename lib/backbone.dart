@@ -43,6 +43,7 @@ class BackboneBatch {
     final records = <BackboneRecord>[];
     var stream = BackboneStream.data;
     var recognized = false;
+    var inMessages = false;
     for (final raw in contents.split('\n')) {
       final line = raw.trim();
       if (line == 'MESSAGES::') {
@@ -50,9 +51,18 @@ class BackboneBatch {
         recognized = true;
         continue;
       }
-      if (line.isEmpty) continue;
+      if (line.isEmpty) {
+        // As on the desktop: the first blank line after the messages block
+        // starts an unlabeled block belonging to the data feed.
+        if (inMessages) {
+          stream = BackboneStream.data;
+          inMessages = false;
+        }
+        continue;
+      }
       final row = _row.firstMatch(line);
       if (row == null) continue;
+      if (stream == BackboneStream.messages) inMessages = true;
       final id = int.tryParse(row[1]!);
       if (id == null || id <= 0) continue;
       final payload = row[2]!;
@@ -146,7 +156,7 @@ class BackboneClient {
           : client.postUrl(url));
       request.followRedirects = false;
       request.headers.set(HttpHeaders.acceptHeader, 'text/plain');
-      request.headers.set(HttpHeaders.userAgentHeader, 'CommStat Go/0.9.12');
+      request.headers.set(HttpHeaders.userAgentHeader, 'CommStat Go/0.9.13');
       if (fields != null) {
         final payload = utf8.encode(
           fields.entries

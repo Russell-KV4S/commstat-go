@@ -27,7 +27,7 @@ class FieldLog {
     try {
       return await openDatabase(
         '${await getDatabasesPath()}/commstat_go.db',
-        version: 6,
+        version: 7,
         onConfigure: (db) async {
           try {
             await db.rawQuery('PRAGMA journal_mode=WAL');
@@ -69,6 +69,11 @@ class FieldLog {
           if (oldVersion < 4) await _createVersionFour(db);
           if (oldVersion < 5) await _createVersionFive(db);
           if (oldVersion < 6) await _createVersionSix(db);
+          if (oldVersion >= 3 && oldVersion < 7) {
+            // Earlier builds could move the message bookmark past real
+            // messages. Fetch them again; duplicates are ignored.
+            await db.execute('UPDATE feed_cursor SET message_cursor = 0');
+          }
         },
       );
     } catch (_) {

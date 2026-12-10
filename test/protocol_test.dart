@@ -191,20 +191,22 @@ void main() {
     expect(structuredWithKeyword.kind, TrafficKind.message);
   });
 
-  test('BackboneBatch.parse keeps MESSAGES:: stream across blank lines', () {
+  test('BackboneBatch.parse ends the MESSAGES:: block at a blank line', () {
     const reply = '''
 10: 2026-12-06 12:00:00\t7.078\t1000\t-10\tN0TST: @TEST ,EM63,1,M00,+,OK,{&%}
 MESSAGES::
 
 20: 2026-12-06 12:01:00\t7.078\t1000\t-10\tN0TST: KV4S MSG ,M01,ONE,{^%}
-
 21: 2026-12-06 12:02:00\t7.078\t1000\t-10\tN0TST: KV4S MSG ,M02,TWO,{^%}
+
+30: 2026-12-06 12:03:00\t7.078\t1000\t-10\tN0TST: @TEST ,EM63,1,M03,+,OK,{&%}
 ''';
     final batch = BackboneBatch.parse(reply);
-    expect(batch.records, hasLength(3));
+    expect(batch.records, hasLength(4));
     expect(batch.records[0].stream, BackboneStream.data);
     expect(batch.records[1].stream, BackboneStream.messages);
     expect(batch.records[2].stream, BackboneStream.messages);
+    expect(batch.records[3].stream, BackboneStream.data);
   });
 
   test('Js8Client tears down and reconnects on query timeout', () async {

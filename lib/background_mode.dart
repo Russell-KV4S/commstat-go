@@ -82,6 +82,19 @@ class BackgroundMode extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Stops the service because the app is closing. The saved setting is left
+  /// as it is, so [restore] starts it again on the next launch.
+  Future<void> stop() async {
+    try {
+      await _channel.invokeMethod<void>('stop');
+      enabled = false;
+      notifyListeners();
+    } on PlatformException catch (error) {
+      problem = error.message ?? 'Background operation could not be stopped.';
+      notifyListeners();
+    }
+  }
+
   Future<void> openBatterySettings() async {
     try {
       await _channel.invokeMethod<void>('batterySettings');

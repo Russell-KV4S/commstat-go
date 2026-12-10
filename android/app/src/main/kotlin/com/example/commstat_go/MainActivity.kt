@@ -68,6 +68,10 @@ class MainActivity : FlutterActivity() {
                             }
                         }
                     }
+                    "stop" -> {
+                        stopService(Intent(this, KeepAliveService::class.java))
+                        reply.success(null)
+                    }
                     "pulseWakeLock" -> {
                         KeepAliveService.pulseWakeLock(this)
                         reply.success(null)
