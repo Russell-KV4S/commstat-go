@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_theme.dart';
 import 'background_mode.dart';
+import 'condition_summary.dart';
 import 'directed_follower.dart';
 import 'directed_log_screen.dart';
 import 'field_log.dart';
@@ -219,11 +220,15 @@ class _FieldScreenState extends State<FieldScreen> {
     }
   }
 
-  Future<void> _messageTo(String callsign) async {
+  Future<void> _messageTo(String callsign, [Channel? replyTo]) async {
     final result = await Navigator.push<String>(
       context,
       MaterialPageRoute(
-        builder: (_) => MailComposeScreen(session: _session, target: callsign),
+        builder: (_) => MailComposeScreen(
+          session: _session,
+          target: callsign,
+          replyTo: replyTo,
+        ),
       ),
     );
     if (!mounted || result == null) return;
@@ -909,6 +914,10 @@ class _FieldScreenState extends State<FieldScreen> {
                       ),
                     ],
                   ),
+                  if (report != null) ...[
+                    const SizedBox(height: 6),
+                    ConditionSummary(report),
+                  ],
                   const SizedBox(height: 4),
                   Text(
                     report?.remarks.isNotEmpty == true
@@ -952,7 +961,7 @@ class _TrafficDetail extends StatelessWidget {
   final String me;
 
   /// Starts a message to the sender; null when messaging is unavailable.
-  final Future<void> Function(String callsign)? onReply;
+  final Future<void> Function(String callsign, [Channel? replyTo])? onReply;
 
   @override
   Widget build(BuildContext context) {
@@ -1027,7 +1036,7 @@ class _TrafficDetail extends StatelessWidget {
               entry.sender.toUpperCase() != me.toUpperCase()) ...[
             FilledButton.icon(
               onPressed: () async {
-                await onReply!(entry.sender);
+                await onReply!(entry.sender, channelOf(entry));
               },
               icon: const Icon(Icons.reply),
               label: Text('Message ${entry.sender}'),
@@ -1060,9 +1069,9 @@ class _ConditionCell extends StatelessWidget {
   final String label, value;
 
   Color? _tone() => switch (value.toLowerCase()) {
-    'green' => const Color(0xff267650),
-    'yellow' => const Color(0xffc9970a),
-    'red' => const Color(0xffd0384b),
+    'green' => conditionGreen,
+    'yellow' => conditionYellow,
+    'red' => conditionRed,
     _ => null,
   };
 

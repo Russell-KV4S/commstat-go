@@ -318,6 +318,7 @@ class _MailDetailScreenState extends State<MailDetailScreen> {
                       session: widget.session,
                       target: entry.sender,
                       text: '',
+                      replyTo: channelOf(entry),
                     ),
                   ),
                 );
@@ -339,7 +340,14 @@ class _MailDetailScreenState extends State<MailDetailScreen> {
   }
 }
 
-enum _MailDelivery { radio, both, internet }
+enum MailDelivery { radio, both, internet }
+
+/// A reply goes back the way the message arrived; a new message goes by radio.
+MailDelivery replyDelivery(Channel? received) => switch (received) {
+  Channel.internet => MailDelivery.internet,
+  Channel.both => MailDelivery.both,
+  _ => MailDelivery.radio,
+};
 
 class MailComposeScreen extends StatefulWidget {
   const MailComposeScreen({
@@ -347,9 +355,13 @@ class MailComposeScreen extends StatefulWidget {
     required this.session,
     this.target = '',
     this.text = '',
+    this.replyTo,
   });
   final StationSession session;
   final String target, text;
+
+  /// How the message being answered arrived; null for a new message.
+  final Channel? replyTo;
 
   @override
   State<MailComposeScreen> createState() => _MailComposeScreenState();
@@ -381,14 +393,14 @@ class _MailComposeScreenState extends State<MailComposeScreen> {
     super.dispose();
   }
 
-  Future<void> _send(_MailDelivery delivery) async {
+  Future<void> _send(MailDelivery delivery) async {
     if (_busy || !_form.currentState!.validate()) return;
     final session = widget.session;
     final sender = session.effectiveCallsign;
     final target = _target.text.trim().toUpperCase();
     unawaited(LastUsed.set('mail_target', target));
     final direct = !target.startsWith('@');
-    final internetOnly = delivery == _MailDelivery.internet;
+    final internetOnly = delivery == MailDelivery.internet;
     final radio = !internetOnly;
     // Radio traffic is upper case, as on the desktop.
     final text = radio ? _text.text.toUpperCase() : _text.text;
@@ -413,16 +425,16 @@ class _MailComposeScreenState extends State<MailComposeScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: Text(switch (delivery) {
-          _MailDelivery.radio => 'Send via radio?',
-          _MailDelivery.both => 'Send by radio and online?',
-          _MailDelivery.internet => 'Send online?',
+          MailDelivery.radio => 'Send via radio?',
+          MailDelivery.both => 'Send by radio and online?',
+          MailDelivery.internet => 'Send online?',
         }),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (!radio || delivery == _MailDelivery.both)
+              if (!radio || delivery == MailDelivery.both)
                 const Padding(
                   padding: EdgeInsets.only(bottom: 12),
                   child: Text(
@@ -480,7 +492,7 @@ class _MailComposeScreenState extends State<MailComposeScreen> {
           pendingId = await session.add(entry(Direction.uncertain));
         });
         await session.markSubmitted(pendingId!);
-        if (delivery == _MailDelivery.both) {
+        if (delivery == MailDelivery.both) {
           try {
             final serverId = await session.publishToBackbone(
               entry(Direction.uncertain),
@@ -500,9 +512,9 @@ class _MailComposeScreenState extends State<MailComposeScreen> {
       }
       if (!mounted) return;
       Navigator.pop(context, switch (delivery) {
-        _MailDelivery.radio => 'Message submitted to JS8Call',
-        _MailDelivery.internet => 'Message sent online',
-        _MailDelivery.both =>
+        MailDelivery.radio => 'Message submitted to JS8Call',
+        MailDelivery.internet => 'Message sent online',
+        MailDelivery.both =>
           onlineFailure == null
               ? 'Sent by radio and online'
               : 'Sent by radio. Online failed: $onlineFailure',
@@ -529,7 +541,41 @@ class _MailComposeScreenState extends State<MailComposeScreen> {
       final connected = session.client.state == LinkState.online;
       final haveCallsign = isOperatorCallsign(session.effectiveCallsign);
       final online = session.operator.backbone && haveCallsign;
-      final isGroup = _target.text.trim().startsWith('@');
+      final available = {
+        MailDelivery.radio: connected && haveCallsign,
+        if (online) MailDelivery.both: connected,
+        if (online) MailDelivery.internet: true,
+      };
+      final wanted = replyDelivery(widget.replyTo);
+      final preferred = available.containsKey(wanted)
+          ? wanted
+          : MailDelivery.radio;
+      Widget sendButton(MailDelivery delivery) {
+        final onPressed = _busy || !available[delivery]!
+            ? null
+            : () => _send(delivery);
+        final icon = Icon(switch (delivery) {
+          MailDelivery.radio => Icons.cell_tower,
+          MailDelivery.both => Icons.sync_alt,
+          MailDelivery.internet => Icons.cloud_upload_outlined,
+        });
+        final label = Text(switch (delivery) {
+          MailDelivery.radio => 'Review and send by radio',
+          MailDelivery.both => 'Review and send radio + online',
+          MailDelivery.internet => 'Review and send online',
+        });
+        return delivery == preferred
+            ? FilledButton.icon(
+                onPressed: onPressed,
+                icon: icon,
+                label: label,
+              )
+            : OutlinedButton.icon(
+                onPressed: onPressed,
+                icon: icon,
+                label: label,
+              );
+      }
       return Scaffold(
         appBar: AppBar(title: const Text('New message')),
         body: Form(
@@ -575,29 +621,9 @@ class _MailComposeScreenState extends State<MailComposeScreen> {
                       'Connect to JS8Call or set your callsign to send.',
                     ),
                   ),
-                FilledButton.icon(
-                  onPressed: _busy || !connected || !haveCallsign
-                      ? null
-                      : () => _send(_MailDelivery.radio),
-                  icon: const Icon(Icons.cell_tower),
-                  label: const Text('Review and send by radio'),
-                ),
-                if (online && isGroup)
-                  FilledButton.tonalIcon(
-                    onPressed: _busy || !connected
-                        ? null
-                        : () => _send(_MailDelivery.both),
-                    icon: const Icon(Icons.public),
-                    label: const Text('Review and send radio + online'),
-                  ),
-                if (online)
-                  OutlinedButton.icon(
-                    onPressed: _busy
-                        ? null
-                        : () => _send(_MailDelivery.internet),
-                    icon: const Icon(Icons.cloud_upload_outlined),
-                    label: const Text('Review and send online'),
-                  ),
+                sendButton(preferred),
+                for (final delivery in available.keys)
+                  if (delivery != preferred) sendButton(delivery),
                 if (!connected)
                   const Padding(
                     padding: EdgeInsets.only(top: 8),

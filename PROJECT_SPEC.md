@@ -1,4 +1,5 @@
 # CommStat Go — Project Specification & Engineering Guide
+> 0.9.14+43 (December 10, 2026): StatRep cards on Traffic and StatReps show a color summary (`lib/condition_summary.dart`).
 
 > 0.9.13+42 (December 10, 2026): background setting kept across Exit and relaunch; backbone data block after MESSAGES:: no longer moves the message bookmark (DB v7 resets it once). Also: reports desktop DB version 47 and adopts a newer one from `db_update` (the server stopped sending traffic to 45); accepts and sends `WF CHECKING IN*`/`OUT*`. Debug APK only; Play still has 0.9.12.
 ### Cross-platform JS8Call & CommStat mobile field companion (Flutter / Android / iOS)
@@ -87,7 +88,7 @@ CommStat Go is an independent, offline-first Flutter mobile field companion for 
   - **Legacy:** `MSG F!301 <scope><8digits> <remarks>` and `MSG F!304 <8digits> <remarks>` (scope `'1'`).
 - **Messages (`lib/mail_message.dart`) & RFI Watch Floor (`lib/rfi_watch_floor.dart`):**
   - **CommStat format:** `MSG ,ID,TEXT,{^%}` (RF) or `{^%3}` (Internet), newlines encoded as `||`, printable ASCII, max 500 encoded chars.
-  - **Direct Internet (`DM:`):** Direct messages sent to `datafeed-808585.php` are prefixed with `DM:` (`DM:<utc>\t0\t0\t30\t<raw>`). **Radio + Internet** is offered for `@GROUP` targets only, matching the desktop app.
+  - **Direct Internet (`DM:`):** Direct messages sent to `datafeed-808585.php` are prefixed with `DM:` (`DM:<utc>\t0\t0\t30\t<raw>`). **Radio + Internet** is offered for any target (0.9.14, owner request); a reply defaults to the channel the message arrived on. Before 0.9.14 it was `@GROUP` only, matching the desktop app.
   - **RFI Watch Floor (Internet-only):** New RFI uses `{^%3}+` (4–1500 encoded chars, saved with `RFI <global_id> - <text>` once the server returns `global_id`); RFI Reply uses `{^%3}-` with `RFI <global_id|msg_id> Reply - <text>` locked to the parent `@GROUP`. Presence check-in/out and Watcher Notices are ordinary Internet `{^%3}` messages to the configured Watcher `@GROUP` (`WF CHECKIN`, `CHECKING OUT*`, `Notice* ...`). Exact `Closed*` replies close a thread; `"I got this"` / `"claiming"` / `"claimed"` / `"working on"` / `"taking"` mark a thread In Process.
 - **Brevity V2.0 (`lib/brevity.dart`):** 8-char `[123459][A-Z]{7}` (`list`, `event`, `phase`, `severity`, `impact`, `response`, `source`, `station`). Uses `assets/brevity/{1,2,3,4,5,9}.json`. Narratives `> 60` chars (e.g., List 9 Bible verses) are displayed in `BrevityDecodedView`.
 - **CommStat Backbone (`lib/backbone.dart`):**
