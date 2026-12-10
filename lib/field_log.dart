@@ -362,6 +362,10 @@ class FieldLog {
         if (record.id <= cursor.messages) continue;
         if (record.id > messages) messages = record.id;
       }
+      if (record.deletes case final target?) {
+        await _deleteFromBackbone(transaction, target.kind, target.id);
+        continue;
+      }
       final entry = record.entry;
       if (entry == null) continue;
       final id = await _incoming(transaction, entry, identity: record.identity);
@@ -374,6 +378,46 @@ class FieldLog {
     }, conflictAlgorithm: ConflictAlgorithm.replace);
     return inserted;
   });
+
+  /// Removes what the server says was deleted, however else it was also heard,
+  /// and works the sender's map status out again from what is left.
+  Future<void> _deleteFromBackbone(
+    DatabaseExecutor db,
+    TrafficKind kind,
+    int globalId,
+  ) async {
+    final rows = await db.rawQuery(
+      '''
+      SELECT t.id, t.sender FROM traffic t
+      JOIN traffic_links l ON l.traffic_id = t.id
+      WHERE l.source = ? AND l.identity IN (?, ?) AND t.kind = ?
+      ''',
+      [
+        TrafficSource.backbone.name,
+        for (final stream in BackboneStream.values) '${stream.name}:$globalId',
+        kind.name,
+      ],
+    );
+    for (final row in rows) {
+      final id = row['id'] as int;
+      await db.delete('traffic', where: 'id = ?', whereArgs: [id]);
+      // Row ids can be reused, so nothing may keep pointing at this one.
+      await db.delete('traffic_links', where: 'traffic_id = ?', whereArgs: [id]);
+      await db.delete('mail_read', where: 'traffic_id = ?', whereArgs: [id]);
+      final sender = row['sender'] as String;
+      await db.delete('stations', where: 'callsign = ?', whereArgs: [sender]);
+      final remaining = await db.query(
+        'traffic',
+        where: 'sender = ?',
+        whereArgs: [sender],
+        orderBy: 'time, id',
+      );
+      for (final other in remaining) {
+        final entry = TrafficEntry.fromRow(other);
+        if (StationPin.tracks(entry)) await _observe(db, entry);
+      }
+    }
+  }
 
   Future<List<(int, TrafficEntry)>> importDirected(
     List<DirectedLogLine> lines,

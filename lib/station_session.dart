@@ -186,7 +186,9 @@ class StationSession extends ChangeNotifier {
       final added = await log.storeBackbone(callsign, batch);
       if (_closed || generation != _settingsGeneration) return;
       lastBackboneSync = DateTime.now();
-      if (added.isNotEmpty) _changed();
+      if (added.isNotEmpty || batch.records.any((r) => r.deletes != null)) {
+        _changed();
+      }
       // Show only the latest matching alert during a catch-up batch.
       for (final (id, entry) in added.reversed) {
         if (await _showFreshAlert(id, entry)) break;

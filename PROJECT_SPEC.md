@@ -1,4 +1,5 @@
 # CommStat Go — Project Specification & Engineering Guide
+> 0.9.15+44 (December 10, 2026): backbone `::STATREP-DELETE::` / `::MESSAGE-DELETE::` notices now remove the item, as on the desktop; Appearance example uses N0CALL.
 > 0.9.14+43 (December 10, 2026): StatRep cards on Traffic and StatReps show a color summary (`lib/condition_summary.dart`).
 
 > 0.9.13+42 (December 10, 2026): background setting kept across Exit and relaunch; backbone data block after MESSAGES:: no longer moves the message bookmark (DB v7 resets it once). Also: reports desktop DB version 47 and adopts a newer one from `db_update` (the server stopped sending traffic to 45); accepts and sends `WF CHECKING IN*`/`OUT*`. Debug APK only; Play still has 0.9.12.

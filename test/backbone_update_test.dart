@@ -43,4 +43,15 @@ void main() {
     expect(presence.onWatch.map((e) => e.callsign), ['N0BBB', 'N0AAA']);
     expect(presence.signedOut.map((e) => e.callsign), ['N0CCC']);
   });
+
+  test('reads delete notices and ignores global id 0', () {
+    final batch = BackboneBatch.parse(
+      '20: ::STATREP-DELETE::15\n21: ::MESSAGE-DELETE::7\n22: ::MESSAGE-DELETE::0',
+    );
+    expect(batch.records.map((r) => r.deletes), [
+      (kind: TrafficKind.report, id: 15),
+      (kind: TrafficKind.message, id: 7),
+      null,
+    ]);
+  });
 }

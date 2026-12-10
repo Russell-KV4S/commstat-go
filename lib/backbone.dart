@@ -8,10 +8,13 @@ import 'traffic.dart';
 enum BackboneStream { data, messages }
 
 class BackboneRecord {
-  const BackboneRecord(this.stream, this.id, this.entry);
+  const BackboneRecord(this.stream, this.id, this.entry, {this.deletes});
   final BackboneStream stream;
   final int id;
   final TrafficEntry? entry;
+
+  /// The earlier item the server says was deleted, as on the desktop.
+  final ({TrafficKind kind, int id})? deletes;
   String get identity => '${stream.name}:$id';
 }
 
@@ -21,7 +24,7 @@ class BackboneBatch {
   final List<BackboneRecord> records;
 
   static final _row = RegExp(r'^(\d+):\s+(.+)$');
-  static final _deletion = RegExp(r'^::(?:STATREP|MESSAGE)-DELETE::\d+$');
+  static final _deletion = RegExp(r'^::(STATREP|MESSAGE)-DELETE::(\d+)$');
 
   static BackboneBatch parse(String reply) {
     final contents = reply.trim().replaceAll('\r\n', '\n');
@@ -66,9 +69,26 @@ class BackboneBatch {
       final id = int.tryParse(row[1]!);
       if (id == null || id <= 0) continue;
       final payload = row[2]!;
-      if (_deletion.hasMatch(payload) || payload.startsWith('::DELIVERED::')) {
-        // Desktop administrative records advance the feed without altering local history.
-        records.add(BackboneRecord(stream, id, null));
+      final deletion = _deletion.firstMatch(payload);
+      if (deletion != null || payload.startsWith('::DELIVERED::')) {
+        // Delivery notices only advance the feed. Global id 0 means "none",
+        // so it never deletes anything.
+        final target = int.tryParse(deletion?[2] ?? '') ?? 0;
+        records.add(
+          BackboneRecord(
+            stream,
+            id,
+            null,
+            deletes: target <= 0
+                ? null
+                : (
+                    kind: deletion![1] == 'STATREP'
+                        ? TrafficKind.report
+                        : TrafficKind.message,
+                    id: target,
+                  ),
+          ),
+        );
         recognized = true;
         continue;
       }
@@ -176,7 +196,7 @@ class BackboneClient {
           : client.postUrl(url));
       request.followRedirects = false;
       request.headers.set(HttpHeaders.acceptHeader, 'text/plain');
-      request.headers.set(HttpHeaders.userAgentHeader, 'CommStat Go/0.9.14');
+      request.headers.set(HttpHeaders.userAgentHeader, 'CommStat Go/0.9.15');
       if (fields != null) {
         final payload = utf8.encode(
           fields.entries

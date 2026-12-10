@@ -267,7 +267,7 @@ class DisplayPrefs {
   /// Leaves heartbeats out of the traffic list, unless that type is picked.
   static final hideHeartbeats = ValueNotifier<bool>(false);
 
-  /// Leaves bare acknowledgements, such as "ACK K4THR ACK ◊", out of the
+  /// Leaves bare acknowledgements, such as "ACK N0CALL ACK ◊", out of the
   /// traffic list.
   static final hideAcks = ValueNotifier<bool>(false);
 
@@ -461,7 +461,7 @@ class AppearanceScreen extends StatelessWidget {
               builder: (context, hide, _) => SwitchListTile(
                 title: const Text('Hide ACKs'),
                 subtitle: const Text(
-                  'Leave bare acknowledgements, such as "ACK K4THR ACK", '
+                  'Leave bare acknowledgements, such as "ACK N0CALL ACK", '
                   'out of the traffic list',
                 ),
                 value: hide,
