@@ -10,8 +10,8 @@ import 'traffic.dart';
 
 const minRfiLength = 4;
 const maxRfiLength = 1500;
-const wfCheckInText = 'WF CHECKIN';
-const wfCheckOutText = 'CHECKING OUT*';
+const wfCheckInText = 'WF CHECKING IN*';
+const wfCheckOutText = 'WF CHECKING OUT*';
 const watcherNoticePrefix = 'Notice*';
 const rfiClaimText = 'I got this';
 const rfiCloseText = 'Closed*';
@@ -53,8 +53,14 @@ final _claimPhrase = RegExp(
   r'^(?:i\s+got\s+this|got\s+this|claiming(?:\s+this)?|claimed|i\x27?ll\s+take\s+this|taking\s+this)\b',
   caseSensitive: false,
 );
-final _checkInCmd = RegExp(r'^WF\s+CHECKIN\b', caseSensitive: false);
-final _checkOutCmd = RegExp(r'^CHECKING\s+OUT\*', caseSensitive: false);
+final _checkInCmd = RegExp(
+  r'^WF\s+CHECK(?:ING)?\s*IN\b',
+  caseSensitive: false,
+);
+final _checkOutCmd = RegExp(
+  r'^(?:WF\s+)?CHECK(?:ING)?\s*OUT\b',
+  caseSensitive: false,
+);
 final _noticeCmd = RegExp(r'^Notice\*\s*', caseSensitive: false);
 
 /// Classifies whether a traffic entry is an RFI request (`+`), RFI reply (`-`),

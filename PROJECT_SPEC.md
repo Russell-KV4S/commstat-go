@@ -1,6 +1,6 @@
 # CommStat Go — Project Specification & Engineering Guide
 
-> 0.9.13+42 (December 10, 2026): background setting kept across Exit and relaunch; backbone data block after MESSAGES:: no longer moves the message bookmark (DB v7 resets it once). Debug APK only; Play still has 0.9.12.
+> 0.9.13+42 (December 10, 2026): background setting kept across Exit and relaunch; backbone data block after MESSAGES:: no longer moves the message bookmark (DB v7 resets it once). Also: reports desktop DB version 47 and adopts a newer one from `db_update` (the server stopped sending traffic to 45); accepts and sends `WF CHECKING IN*`/`OUT*`. Debug APK only; Play still has 0.9.12.
 ### Cross-platform JS8Call & CommStat mobile field companion (Flutter / Android / iOS)
 
 > **Last updated 2026-12-08.** **0.9.12+41** (latest source; `flutter analyze` clean, 63 tests pass; debug APK built (`commstat-go-0.9.12-debug.apk`); signed `0.9.12+41` bundle built 2026-12-08 and is the Closed testing - Alpha release, published to the closed test 2026-12-08 (Play shows 'Last published December 8'; production access is locked until 12 testers have opted in and the closed test has run 14 days, 0 opted in on 2026-12-09), submitted to Google for review on 2026-12-08 together with the first-time setup changes (15 changes: release, countries, testers group, store listing, app content, category); review typically takes up to 7 days.

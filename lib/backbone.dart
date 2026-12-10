@@ -94,7 +94,16 @@ class BackboneBatch {
 }
 
 class BackboneClient {
-  BackboneClient();
+  BackboneClient({this.transport});
+
+  /// Replaces the HTTPS GET in tests.
+  final Future<String> Function(Uri url)? transport;
+
+  /// The desktop database version this client reports. The server answers an
+  /// older number with a `db_update` instead of traffic.
+  int _database = 47;
+
+  static final _databaseUpdate = RegExp(r'^db_update\s+db:\s*(\d+)');
 
   HttpClient? _http;
   HttpClient get _client => _http ??= HttpClient()
@@ -108,19 +117,30 @@ class BackboneClient {
     String callsign,
     ({int data, int messages}) cursor,
   ) async {
-    final url = _heartbeat.replace(
+    for (var attempt = 0; ; attempt++) {
+      final url = _heartbeat.replace(
       queryParameters: {
         'cs': callsign,
         'id': cursor.data.toString(),
         'msg': cursor.messages.toString(),
         'qrz': '0',
         // Request the feed profile used by the reference desktop release.
-        'db': '45',
+        'db': '$_database',
         'build': '114',
         'version': '5.9.2',
       },
     );
-    return BackboneBatch.parse(await _request(url));
+      final reply = (await (transport ?? _request)(url)).trim();
+      // Only the version is taken from the update; its SQL is desktop-only.
+      final offered = int.tryParse(
+        _databaseUpdate.firstMatch(reply)?[1] ?? '',
+      );
+      if (offered != null && offered > _database && attempt < 3) {
+        _database = offered;
+        continue;
+      }
+      return BackboneBatch.parse(reply);
+    }
   }
 
   /// [direct] marks a message to one callsign, which the datafeed expects with
