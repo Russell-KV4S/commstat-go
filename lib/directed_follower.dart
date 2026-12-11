@@ -21,7 +21,6 @@ class DirectedFollower extends ChangeNotifier {
   String? problem;
   VoidCallback? onBackgroundWork;
   bool busy = false, ready = false;
-  bool get hasLink => source != null;
   bool _active = true, _inBackground = false, _reading = false, _closed = false;
   int _revision = 0, _idlePolls = 0, _errorStreak = 0;
   int? _lastKnownModified;
