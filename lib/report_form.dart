@@ -502,7 +502,13 @@ class _ReportFormState extends State<ReportForm> {
                     selected: {choice},
                     onSelectionChanged: _busy
                         ? null
-                        : (value) => setState(() => _delivery = value.first),
+                        : (value) {
+                            setState(() => _delivery = value.first);
+                            // Remembered at once, not only after a send.
+                            unawaited(
+                              LastUsed.set('report_delivery', value.first.name),
+                            );
+                          },
                   ),
                   const SizedBox(height: 12),
                 ],

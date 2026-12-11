@@ -373,10 +373,19 @@ class _MailComposeScreenState extends State<MailComposeScreen> {
   late final _text = TextEditingController(text: widget.text);
   bool _busy = false;
   String? _error;
+  MailDelivery? _lastDelivery;
 
   @override
   void initState() {
     super.initState();
+    // A new message starts with the way the last one went. A reply starts with
+    // the channel it arrived on.
+    LastUsed.get('mail_delivery').then((last) {
+      final saved = MailDelivery.values.where((v) => v.name == last);
+      if (mounted && saved.isNotEmpty) {
+        setState(() => _lastDelivery = saved.first);
+      }
+    });
     if (widget.target.isEmpty) {
       LastUsed.get('mail_target').then((last) {
         if (mounted && _target.text.isEmpty) {
@@ -399,6 +408,7 @@ class _MailComposeScreenState extends State<MailComposeScreen> {
     final sender = session.effectiveCallsign;
     final target = _target.text.trim().toUpperCase();
     unawaited(LastUsed.set('mail_target', target));
+    unawaited(LastUsed.set('mail_delivery', delivery.name));
     final direct = !target.startsWith('@');
     final internetOnly = delivery == MailDelivery.internet;
     final radio = !internetOnly;
@@ -546,7 +556,9 @@ class _MailComposeScreenState extends State<MailComposeScreen> {
         if (online) MailDelivery.both: connected,
         if (online) MailDelivery.internet: true,
       };
-      final wanted = replyDelivery(widget.replyTo);
+      final wanted = widget.replyTo != null
+          ? replyDelivery(widget.replyTo)
+          : _lastDelivery ?? MailDelivery.radio;
       final preferred = available.containsKey(wanted)
           ? wanted
           : MailDelivery.radio;
