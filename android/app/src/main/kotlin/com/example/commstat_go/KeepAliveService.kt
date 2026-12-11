@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.net.wifi.WifiManager
 import android.os.PowerManager
 
 /**
@@ -31,6 +32,7 @@ class KeepAliveService : Service() {
             return START_NOT_STICKY
         }
         startForegroundNow()
+        holdLocks()
         return START_NOT_STICKY
     }
 
@@ -74,7 +76,38 @@ class KeepAliveService : Service() {
         }
     }
 
+    /**
+     * Without these the phone sleeps its processor and Wi-Fi radio when the
+     * screen is off, so the app's timers and socket run late and alerts arrive
+     * in a bunch when the phone wakes. They are held only while background
+     * operation is on and released when the service stops.
+     */
+    @Suppress("DEPRECATION")
+    private fun holdLocks() {
+        if (cpuLock?.isHeld != true) {
+            cpuLock = getSystemService(PowerManager::class.java)
+                ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CommStatGo:keepalive")
+                ?.apply { setReferenceCounted(false); acquire() }
+        }
+        if (wifiLock?.isHeld != true) {
+            wifiLock = applicationContext.getSystemService(WifiManager::class.java)
+                ?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "CommStatGo:wifi")
+                ?.apply { setReferenceCounted(false); acquire() }
+        }
+    }
+
+    private fun releaseLocks() {
+        cpuLock?.takeIf { it.isHeld }?.release()
+        wifiLock?.takeIf { it.isHeld }?.release()
+        cpuLock = null
+        wifiLock = null
+    }
+
+    private var cpuLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
+
     override fun onDestroy() {
+        releaseLocks()
         releasePulseLock()
         super.onDestroy()
     }
