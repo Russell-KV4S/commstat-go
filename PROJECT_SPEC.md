@@ -1,5 +1,5 @@
 # CommStat Go — Project Specification & Engineering Guide
-> 0.9.20+49 (December 11, 2026): DIRECTED.TXT is a normal, documented menu item again (README, store listing, tester guide); the 10-tap unlock is gone. Google Play bars hidden or undocumented features.
+> 0.9.21+50 (December 11, 2026): DIRECTED.TXT stays hidden until 10 taps on the About logo, and that unlock is now documented in the README, store listing, tester guide and Play review notes (Google Play bars undocumented features).
 > 0.9.19+48 (December 11, 2026): the StatRep and message delivery choice (Radio / Radio + Internet / Internet) is remembered; replies still start on the channel they arrived on.
 > 0.9.18+47 (December 11, 2026): headline feed offers the same six presets as desktop (added AP News, Fox News, Reuters).
 > 0.9.17+46 (December 11, 2026): background operation holds a partial wake lock and a Wi-Fi lock while the service runs, so timers, the JS8Call socket and alerts are no longer delayed with the screen off (checked with dumpsys on the emulator; not tried on a phone).

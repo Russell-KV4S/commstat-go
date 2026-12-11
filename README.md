@@ -14,7 +14,7 @@ Enable the TCP API in JS8Call on the station computer. In CommStat Go, tap the s
 
 ## Follow the JS8Call log
 
-Enable log writing in JS8Call, then use **File → Open log directory** on the station computer to locate `DIRECTED.TXT`. Open **⋮ → DIRECTED.TXT** to link it in either of two ways:
+Enable log writing in JS8Call, then use **File → Open log directory** on the station computer to locate `DIRECTED.TXT`. **DIRECTED.TXT is an advanced option that is hidden by default.** To show it, open **⋮ → About** and tap the logo 10 times. A "DIRECTED.TXT unlocked" message appears and **DIRECTED.TXT** is added to the **⋮** menu, where it stays. Then open **⋮ → DIRECTED.TXT** to link it in either of two ways:
 
 - **Link DIRECTED.TXT** uses the phone's Files picker to select a synced or shared log once.
 - **Link network share** connects directly to a shared folder such as `\\192.168.1.50\JS8Call\DIRECTED.TXT` over SMB (with optional credentials kept in the device's secure storage).

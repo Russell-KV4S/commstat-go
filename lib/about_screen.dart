@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import 'advanced_options.dart';
 import 'support_card.dart';
 
 /// What the app is, who made it, and which version is running.
@@ -22,6 +23,19 @@ class AboutScreen extends StatefulWidget {
 class _AboutScreenState extends State<AboutScreen> {
   late Future<String> _version =
       widget.version ?? AboutScreen.installedVersion();
+  var _logoTaps = 0;
+
+  Future<void> _tapLogo() async {
+    if (DirectedUnlock.unlocked.value ||
+        ++_logoTaps < DirectedUnlock.taps) {
+      return;
+    }
+    final messenger = ScaffoldMessenger.of(context);
+    await DirectedUnlock.unlock();
+    messenger.showSnackBar(
+      const SnackBar(content: Text('DIRECTED.TXT unlocked')),
+    );
+  }
 
   @override
   void didUpdateWidget(AboutScreen oldWidget) {
@@ -54,10 +68,14 @@ class _AboutScreenState extends State<AboutScreen> {
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
         children: [
           Center(
-            child: Icon(
-              Icons.cell_tower,
-              size: 56,
-              color: theme.colorScheme.primary,
+            child: GestureDetector(
+              key: const Key('about-logo'),
+              onTap: _tapLogo,
+              child: Icon(
+                Icons.cell_tower,
+                size: 56,
+                color: theme.colorScheme.primary,
+              ),
             ),
           ),
           const SizedBox(height: 8),
