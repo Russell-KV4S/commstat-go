@@ -15,6 +15,7 @@ import 'mail_message.dart';
 import 'mailbox_screen.dart';
 import 'moderation.dart';
 import 'about_screen.dart';
+import 'advanced_options.dart';
 import 'news_marquee.dart';
 import 'operator_options.dart';
 import 'operator_screen.dart';
@@ -169,6 +170,7 @@ class _FieldScreenState extends State<FieldScreen> {
     unawaited(_background.restore());
     unawaited(_session.initialize().then((_) => _refreshMail()));
     unawaited(_directed.initialize());
+    unawaited(DirectedUnlock.load());
     unawaited(_headlines.initialize());
   }
 
@@ -615,10 +617,12 @@ class _FieldScreenState extends State<FieldScreen> {
                   value: _FieldAction.watchFloor,
                   child: Text('RFI Watch Floor'),
                 ),
-                const PopupMenuItem(
-                  value: _FieldAction.directedLog,
-                  child: Text('DIRECTED.TXT'),
-                ),
+                // A file linked by an earlier version stays reachable.
+                if (DirectedUnlock.unlocked.value || _directed.hasLink)
+                  const PopupMenuItem(
+                    value: _FieldAction.directedLog,
+                    child: Text('DIRECTED.TXT'),
+                  ),
                 const PopupMenuItem(
                   value: _FieldAction.blocked,
                   child: Text('Blocked stations'),

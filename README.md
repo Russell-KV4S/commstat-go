@@ -12,15 +12,6 @@ flutter run
 
 Enable the TCP API in JS8Call on the station computer. In CommStat Go, tap the status strip or open **⋮ → JS8Call connection** and enter the station's IP address or hostname and TCP port, typically 2442. The same connection screen works over a local network, a field hotspot, or Tailscale, with automatic reconnect and idle health checks. An Android emulator can reach a server on its host at `10.0.2.2`. On iOS, grant local network access when prompted.
 
-## Follow the JS8Call log
-
-Enable log writing in JS8Call, then use **File → Open log directory** on the station computer to locate `DIRECTED.TXT`. Open **⋮ → DIRECTED.TXT** to link it in either of two ways:
-
-- **Link DIRECTED.TXT** uses the phone's Files picker to select a synced or shared log once.
-- **Link network share** connects directly to a shared folder such as `\\192.168.1.50\JS8Call\DIRECTED.TXT` over SMB (with optional credentials kept in the device's secure storage).
-
-CommStat Go remembers the linked file, checks automatically for new lines (slowing down when idle or in the background to save battery), and catches up after reopening. It saves its byte position, skips records already received over TCP, and backfills quietly when you link a file or its contents are rotated. **Import a snapshot** is available for archived exports. TCP continues to handle live traffic and radio submission.
-
 ## Traffic, StatReps, Brevity, and Messages
 
 - **Traffic & filters:** Receives JS8Call `RX.DIRECTED` events and keeps their original text. Filter with **All**, **Directed**, **Groups ▾** (managed under **⋮ → My groups**), and **More ▾** (`Command`, `Bulletin`, `Marquee`, `Check-in`, `Heartbeat`, `Message`), or use the app-bar **Search** icon. Every item wears a **Radio**, **Internet**, **Radio + Internet**, or **Local only** channel badge.

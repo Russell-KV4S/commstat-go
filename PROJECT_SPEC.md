@@ -1,4 +1,5 @@
 # CommStat Go — Project Specification & Engineering Guide
+> 0.9.16+45 (December 11, 2026): DIRECTED.TXT is an unadvertised option, shown in the menu after 10 taps on the About logo (or when a file is already linked). Leave it out of user-facing documents.
 > 0.9.15+44 (December 10, 2026): backbone `::STATREP-DELETE::` / `::MESSAGE-DELETE::` notices now remove the item, as on the desktop; Appearance example uses N0CALL.
 > 0.9.14+43 (December 10, 2026): StatRep cards on Traffic and StatReps show a color summary (`lib/condition_summary.dart`).
 
