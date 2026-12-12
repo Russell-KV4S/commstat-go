@@ -106,6 +106,7 @@ class _FieldScreenState extends State<FieldScreen> {
   final _background = BackgroundMode();
   late final AppLifecycleListener _lifecycle;
   Timer? _heartbeat;
+  bool _screenLogged = false;
   late final _headlines = NewsMarquee(_session.log);
   late final StreamSubscription<void> _updates;
   Timer? _refreshTimer;
@@ -163,10 +164,18 @@ class _FieldScreenState extends State<FieldScreen> {
       onStateChange: (state) {
         if (state == AppLifecycleState.resumed) {
           _beat();
-          unawaited(SyncLog.instance.add('Screen opened'));
+          // A screen rejoining the running app can report resumed twice.
+          if (!_screenLogged) {
+            unawaited(SyncLog.instance.add('Screen opened'));
+            _screenLogged = true;
+          }
         } else if (state == AppLifecycleState.paused) {
           _beat();
           unawaited(SyncLog.instance.add('Screen left'));
+          _screenLogged = false;
+        } else if (state == AppLifecycleState.detached &&
+            _background.enabled) {
+          unawaited(SyncLog.instance.add('Screen closed, still running'));
         }
         _syncActive(state == AppLifecycleState.resumed);
         if (state == AppLifecycleState.resumed) {

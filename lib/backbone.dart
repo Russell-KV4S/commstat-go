@@ -28,11 +28,9 @@ class BackboneBatch {
 
   static BackboneBatch parse(String reply) {
     final contents = reply.trim().replaceAll('\r\n', '\n');
-    if (contents == '1') return const BackboneBatch([]);
-    if (contents.isEmpty || contents == '0') {
-      throw const FormatException(
-        'The backbone did not return a traffic feed.',
-      );
+    // As on the desktop, "1", "0" and an empty reply all mean nothing new.
+    if (contents.isEmpty || contents == '0' || contents == '1') {
+      return const BackboneBatch([]);
     }
     if (RegExp(
       r'^(?:db_update|qrz_update|program_update)\b',
@@ -196,7 +194,7 @@ class BackboneClient {
           : client.postUrl(url));
       request.followRedirects = false;
       request.headers.set(HttpHeaders.acceptHeader, 'text/plain');
-      request.headers.set(HttpHeaders.userAgentHeader, 'CommStat Go/0.9.26');
+      request.headers.set(HttpHeaders.userAgentHeader, 'CommStat Go/0.9.27');
       if (fields != null) {
         final payload = utf8.encode(
           fields.entries

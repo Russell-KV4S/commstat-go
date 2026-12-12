@@ -161,7 +161,7 @@ class _OperatorScreenState extends State<OperatorScreen> {
                     SwitchListTile(
                       title: const Text('Keep running in the background'),
                       subtitle: const Text(
-                        'Stays connected to JS8Call, follows your log, and sends alerts with the screen off. Shows a notification and uses more battery. Swiping the app away from recent apps still stops it. Applies immediately.',
+                        'Stays connected to JS8Call, follows your log, and sends alerts with the screen off. Shows a notification and uses more battery. Keeps running after you leave or swipe away the app; tap Exit on the notification to stop it. Applies immediately.',
                       ),
                       value: background.enabled,
                       onChanged: background.set,

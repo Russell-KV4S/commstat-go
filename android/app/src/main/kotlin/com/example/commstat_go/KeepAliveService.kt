@@ -17,9 +17,8 @@ import android.os.PowerManager
 
 /**
  * Keeps the app process running while it is in the background so the JS8Call
- * connection, log following, backbone sync, and alerts continue. The Flutter
- * engine still belongs to the activity: swiping the app away from recent apps
- * ends it.
+ * connection, log following, backbone sync, and alerts continue. [AppEngine]
+ * holds the Flutter engine, so it keeps running without a screen.
  */
 class KeepAliveService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null

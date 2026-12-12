@@ -191,6 +191,12 @@ void main() {
     expect(structuredWithKeyword.kind, TrafficKind.message);
   });
 
+  test('BackboneBatch.parse treats quiet replies as nothing new', () {
+    for (final reply in ['', '  \n', '0', '1']) {
+      expect(BackboneBatch.parse(reply).records, isEmpty, reason: '"$reply"');
+    }
+  });
+
   test('BackboneBatch.parse ends the MESSAGES:: block at a blank line', () {
     const reply = '''
 10: 2026-12-06 12:00:00\t7.078\t1000\t-10\tN0TST: @TEST ,EM63,1,M00,+,OK,{&%}

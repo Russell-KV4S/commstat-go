@@ -2,8 +2,11 @@
 package com.example.commstat_go
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import io.flutter.plugin.common.MethodCall
@@ -13,12 +16,16 @@ import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 
-internal class DirectedFileAccess(private val activity: Activity) {
+internal class DirectedFileAccess(
+    private val context: Context,
+    private val screen: () -> Activity?,
+) {
+    private val main = Handler(Looper.getMainLooper())
     private val reader = Executors.newSingleThreadExecutor()
     private var picker: MethodChannel.Result? = null
     @Volatile
     private var closed = false
-    private val resolver get() = activity.contentResolver
+    private val resolver get() = context.contentResolver
 
     fun handle(call: MethodCall, reply: MethodChannel.Result) {
         when (call.method) {
@@ -36,9 +43,7 @@ internal class DirectedFileAccess(private val activity: Activity) {
                         } catch (_: Exception) {
                             null
                         }
-                        if (!closed && !activity.isDestroyed) {
-                            activity.runOnUiThread { reply.success(stats) }
-                        }
+                        if (!closed) main.post { reply.success(stats) }
                     }
                 } catch (_: RejectedExecutionException) {
                     reply.success(null)
@@ -60,13 +65,9 @@ internal class DirectedFileAccess(private val activity: Activity) {
                     reader.execute {
                         try {
                             val bytes = read(Uri.parse(token), offset, limit)
-                            if (!closed && !activity.isDestroyed) {
-                                activity.runOnUiThread { reply.success(bytes) }
-                            }
+                            if (!closed) main.post { reply.success(bytes) }
                         } catch (error: Exception) {
-                            if (!closed && !activity.isDestroyed) {
-                                activity.runOnUiThread { reply.error("log_unavailable", "The selected log could not be read.", null) }
-                            }
+                            if (!closed) main.post { reply.error("log_unavailable", "The selected log could not be read.", null) }
                         }
                     }
                 } catch (_: RejectedExecutionException) {
@@ -101,7 +102,7 @@ internal class DirectedFileAccess(private val activity: Activity) {
         }
         try {
             @Suppress("DEPRECATION")
-            activity.startActivityForResult(intent, REQUEST)
+            screen()!!.startActivityForResult(intent, REQUEST)
         } catch (_: Exception) {
             picker = null
             reply.error("picker_unavailable", "The file picker is unavailable.", null)
