@@ -2,6 +2,8 @@
 package com.example.commstat_go
 
 import android.Manifest
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -76,6 +78,7 @@ class MainActivity : FlutterActivity() {
                         KeepAliveService.pulseWakeLock(this)
                         reply.success(null)
                     }
+                    "lastExit" -> reply.success(lastExit())
                     "batterySettings" -> {
                         try {
                             startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
@@ -143,6 +146,29 @@ class MainActivity : FlutterActivity() {
         backgroundChannel = null
         directedFile.close()
         super.onDestroy()
+    }
+
+    /** Why Android ended the previous run, to explain late alerts. */
+    private fun lastExit(): Map<String, Any?>? {
+        if (Build.VERSION.SDK_INT < 30) return null
+        val exit = getSystemService(ActivityManager::class.java)
+            .getHistoricalProcessExitReasons(packageName, 0, 1)
+            .firstOrNull() ?: return null
+        val reason = when (exit.reason) {
+            ApplicationExitInfo.REASON_USER_REQUESTED -> "closed by user or system settings"
+            ApplicationExitInfo.REASON_USER_STOPPED -> "stopped by user"
+            ApplicationExitInfo.REASON_EXIT_SELF -> "app exited"
+            ApplicationExitInfo.REASON_LOW_MEMORY -> "phone ran low on memory"
+            ApplicationExitInfo.REASON_CRASH -> "app crashed"
+            ApplicationExitInfo.REASON_CRASH_NATIVE -> "app crashed (native)"
+            ApplicationExitInfo.REASON_ANR -> "app stopped responding"
+            ApplicationExitInfo.REASON_SIGNALED -> "killed by Android"
+            ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "killed for using too much power or memory"
+            ApplicationExitInfo.REASON_PERMISSION_CHANGE -> "a permission changed"
+            ApplicationExitInfo.REASON_DEPENDENCY_DIED -> "a system service it used stopped"
+            else -> "other (code ${exit.reason})"
+        }
+        return mapOf("time" to exit.timestamp, "reason" to reason, "detail" to exit.description?.take(80))
     }
 
     private fun showAlert(id: Int, category: String, title: String, text: String) {

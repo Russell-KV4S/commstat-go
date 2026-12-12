@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -66,6 +67,40 @@ class SyncLog {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_key);
   });
+}
+
+/// Why a check failed, short and without the address or callsign.
+String describeSyncError(Object error) => switch (error) {
+  TimeoutException() => 'timed out',
+  HandshakeException() => 'secure connection failed',
+  SocketException(:final message, :final osError) => [
+    message,
+    ?osError?.message,
+  ].where((part) => part.isNotEmpty).join(': '),
+  HttpException(:final message) => message,
+  FormatException(:final message) => message,
+  _ => '${error.runtimeType}',
+};
+
+/// Records why Android ended the app last time (Android 11 and later).
+Future<void> logLastExit() async {
+  try {
+    final exit = await const MethodChannel(
+      'com.commstatgo/background',
+    ).invokeMapMethod<String, Object?>('lastExit');
+    final at = exit?['time'], reason = exit?['reason'];
+    if (at is! int || reason is! String) return;
+    final time = DateTime.fromMillisecondsSinceEpoch(at);
+    final detail = exit?['detail'];
+    await SyncLog.instance.add(
+      'Last closed ${formatSyncLine(time, reason)}'
+      '${detail is String && detail.isNotEmpty ? ' ($detail)' : ''}',
+    );
+  } on MissingPluginException {
+    // Not Android.
+  } on PlatformException {
+    // Only a diagnostic.
+  }
 }
 
 String formatSyncLine(DateTime time, String event) {

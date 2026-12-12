@@ -47,7 +47,8 @@ class StationSession extends ChangeNotifier {
   bool initialized = false, syncingBackbone = false;
   bool _closed = false, _visible = true, _backgroundEnabled = false;
   int _rigGeneration = 0, _settingsGeneration = 0;
-  Timer? _poll;
+  Timer? _poll, _retry;
+  int _failures = 0;
 
   Future<void> initialize() async {
     try {
@@ -154,6 +155,7 @@ class StationSession extends ChangeNotifier {
 
   void _scheduleBackbone({bool immediate = true}) {
     _poll?.cancel();
+    _retry?.cancel();
     if (!operator.backbone || _closed) return;
     if (!_visible && !(_backgroundEnabled && operator.notifications)) return;
     _poll = Timer.periodic(
@@ -187,6 +189,8 @@ class StationSession extends ChangeNotifier {
       final added = await log.storeBackbone(callsign, batch);
       if (_closed || generation != _settingsGeneration) return;
       lastBackboneSync = DateTime.now();
+      _failures = 0;
+      _retry?.cancel();
       unawaited(
         SyncLog.instance.add(
           'Internet check: ${added.length} new'
@@ -203,7 +207,19 @@ class StationSession extends ChangeNotifier {
     } catch (error) {
       if (!_closed && generation == _settingsGeneration) {
         backboneStatus = error is FormatException ? error.message : 'Could not reach the CommStat backbone. Will retry while the app is running.';
-        unawaited(SyncLog.instance.add('Internet check FAILED'));
+        unawaited(
+          SyncLog.instance.add(
+            'Internet check FAILED: ${describeSyncError(error)}',
+          ),
+        );
+        // Try again soon instead of waiting for the next three-minute check.
+        if (++_failures <= 2 && (_poll?.isActive ?? false)) {
+          _retry?.cancel();
+          _retry = Timer(
+            const Duration(seconds: 30),
+            () => unawaited(syncBackbone()),
+          );
+        }
       }
     } finally {
       if (!_closed && generation == _settingsGeneration) {
@@ -336,6 +352,7 @@ class StationSession extends ChangeNotifier {
 
   @override
   void dispose() {
+    _retry?.cancel();
     _closed = true;
     _poll?.cancel();
     _backbone.close();
