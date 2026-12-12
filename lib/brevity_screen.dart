@@ -270,42 +270,24 @@ class _BrevityDecodedViewState extends State<BrevityDecodedView> {
                           style: theme.textTheme.titleSmall,
                         ),
                         const SizedBox(height: 6),
-                        for (final (caption, name, detail) in item.lines)
+                        // As the desktop writes it, then each choice.
+                        SelectableText(item.summary),
+                        const Divider(height: 20),
+                        for (final (caption, name, _) in item.lines)
                           Padding(
                             padding: const EdgeInsets.only(bottom: 4),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text.rich(
+                            child: Text.rich(
+                              TextSpan(
+                                children: [
                                   TextSpan(
-                                    children: [
-                                      TextSpan(
-                                        text: '$caption: ',
-                                        style: TextStyle(
-                                          color: theme
-                                              .colorScheme
-                                              .onSurfaceVariant,
-                                        ),
-                                      ),
-                                      TextSpan(text: name),
-                                    ],
-                                  ),
-                                ),
-                                if (detail.isNotEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.only(
-                                      left: 12,
-                                      top: 2,
-                                    ),
-                                    child: SelectableText(
-                                      detail,
-                                      style: theme.textTheme.bodyMedium
-                                          ?.copyWith(
-                                            fontStyle: FontStyle.italic,
-                                          ),
+                                    text: '$caption: ',
+                                    style: TextStyle(
+                                      color: theme.colorScheme.onSurfaceVariant,
                                     ),
                                   ),
-                              ],
+                                  TextSpan(text: name),
+                                ],
+                              ),
                             ),
                           ),
                       ],

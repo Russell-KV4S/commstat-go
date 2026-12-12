@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 
+import 'brevity_summary.dart';
+
 /// The eight-character Brevity code from the desktop app:
 /// list, event, phase, severity, impact, official response, source, station.
 final brevityCodePattern = RegExp(r'(?<![^\s])[0-9][A-Z]{7}(?![^\s])');
@@ -55,6 +57,10 @@ class BrevityData {
       });
 
   String get title => brevityLists[id] ?? 'List $id';
+
+  /// The desktop's summary for a complete selection.
+  String summaryOf(BrevitySelection selection) =>
+      brevitySummary(_json, selection.code!.substring(1));
   bool get social => _json['summary_style'] == 'social';
   bool get _hideReserved => _json['hide_reserved'] != false;
 
@@ -311,8 +317,11 @@ String insertBrevityCode(String remarks, String code) {
 
 /// One decoded code: the list title and a "Caption: choice" line per field.
 class BrevityDecoded {
-  const BrevityDecoded(this.code, this.title, this.lines);
+  const BrevityDecoded(this.code, this.title, this.lines, this.summary);
   final String code, title;
+
+  /// The desktop's plain-language text for the whole code.
+  final String summary;
 
   /// Caption, choice name, and a longer description when the list has one.
   final List<(String, String, String)> lines;
@@ -346,7 +355,14 @@ Future<List<BrevityDecoded>> decodeBrevity(String text) async {
           : '';
       lines.add((data.label(field), name.isEmpty ? '($code)' : name, detail));
     }
-    found.add(BrevityDecoded(match[0]!, data.title, lines));
+    found.add(
+      BrevityDecoded(
+        match[0]!,
+        data.title,
+        lines,
+        data.summaryOf(selection),
+      ),
+    );
   }
   return found;
 }
