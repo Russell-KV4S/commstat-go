@@ -23,6 +23,7 @@ import 'privacy_screen.dart';
 import 'report_form.dart';
 import 'station_map.dart';
 import 'station_session.dart';
+import 'sync_log.dart';
 import 'statrep.dart';
 import 'brevity_screen.dart';
 import 'channel_badge.dart';
@@ -104,6 +105,7 @@ class _FieldScreenState extends State<FieldScreen> {
   late final _directed = DirectedFollower(_session);
   final _background = BackgroundMode();
   late final AppLifecycleListener _lifecycle;
+  Timer? _heartbeat;
   late final _headlines = NewsMarquee(_session.log);
   late final StreamSubscription<void> _updates;
   Timer? _refreshTimer;
@@ -154,8 +156,18 @@ class _FieldScreenState extends State<FieldScreen> {
         }
       });
     });
+    unawaited(SyncLog.instance.add('App started'));
+    // Only expected to run unbroken while background operation is on.
+    _heartbeat = Timer.periodic(SyncLog.beat, (_) => _beat());
     _lifecycle = AppLifecycleListener(
       onStateChange: (state) {
+        if (state == AppLifecycleState.resumed) {
+          _beat();
+          unawaited(SyncLog.instance.add('Screen opened'));
+        } else if (state == AppLifecycleState.paused) {
+          _beat();
+          unawaited(SyncLog.instance.add('Screen left'));
+        }
         _syncActive(state == AppLifecycleState.resumed);
         if (state == AppLifecycleState.resumed) {
           unawaited(_background.refresh());
@@ -171,6 +183,10 @@ class _FieldScreenState extends State<FieldScreen> {
     unawaited(DirectedUnlock.load());
     unawaited(_headlines.initialize());
   }
+
+  void _beat() => _background.enabled
+      ? SyncLog.instance.tick()
+      : SyncLog.instance.rest();
 
   void _backgroundChanged() => _syncActive(
     WidgetsBinding.instance.lifecycleState == null ||
@@ -381,6 +397,7 @@ class _FieldScreenState extends State<FieldScreen> {
     unawaited(_updates.cancel());
     _searchField.dispose();
     _lifecycle.dispose();
+    _heartbeat?.cancel();
     _background.dispose();
     _directed.dispose();
     _headlines.dispose();

@@ -4,6 +4,7 @@ import 'background_mode.dart';
 import 'operator_options.dart';
 import 'station_session.dart';
 import 'support_card.dart';
+import 'sync_log.dart';
 
 class OperatorScreen extends StatefulWidget {
   const OperatorScreen({
@@ -177,6 +178,19 @@ class _OperatorScreenState extends State<OperatorScreen> {
                           child: const Text('Open'),
                         ),
                       ),
+                    ListTile(
+                      leading: const Icon(Icons.history),
+                      title: const Text('Sync log'),
+                      subtitle: const Text(
+                        'When the app checked for traffic and when the phone paused it. Use it if alerts arrive late.',
+                      ),
+                      onTap: () => Navigator.push<void>(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const SyncLogScreen(),
+                        ),
+                      ),
+                    ),
                     if (background.problem case final problem?)
                       Padding(
                         padding: const EdgeInsets.all(8),

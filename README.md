@@ -37,6 +37,7 @@ Open **⋮ → Notifications and backbone** to configure alerts, background oper
 
 - **On-device alerts** cover priority/red StatReps, bulletins, and callsign mentions, with an **Alert on every StatRep** toggle for routine reports.
 - **Keep running in the background** (Android) runs a `connectedDevice` foreground service with an ongoing notification (and **Exit** button) so JS8Call, log following, and alerts stay active with the screen off using brief wake-lock pulses.
+- **Sync log** (under background operation) lists when the app checked for traffic, when it sent an alert, and any time the phone paused it, to help track down late alerts. It stays on the phone and holds no message content.
 - **CommStat backbone** is off by default. It polls `commstat.app` every three minutes while active, maintains independent report and message cursors, and offers **Sync now** plus explicit online publication.
 - JS8Call TCP, log import, offline history, and the bundled map work with the backbone disabled.
 

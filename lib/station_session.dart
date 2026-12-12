@@ -8,6 +8,7 @@ import 'field_alerts.dart';
 import 'field_log.dart';
 import 'js8_client.dart';
 import 'operator_options.dart';
+import 'sync_log.dart';
 import 'traffic.dart';
 
 class StationSession extends ChangeNotifier {
@@ -186,6 +187,12 @@ class StationSession extends ChangeNotifier {
       final added = await log.storeBackbone(callsign, batch);
       if (_closed || generation != _settingsGeneration) return;
       lastBackboneSync = DateTime.now();
+      unawaited(
+        SyncLog.instance.add(
+          'Internet check: ${added.length} new'
+          '${_visible ? '' : ' (in background)'}',
+        ),
+      );
       if (added.isNotEmpty || batch.records.any((r) => r.deletes != null)) {
         _changed();
       }
@@ -196,6 +203,7 @@ class StationSession extends ChangeNotifier {
     } catch (error) {
       if (!_closed && generation == _settingsGeneration) {
         backboneStatus = error is FormatException ? error.message : 'Could not reach the CommStat backbone. Will retry while the app is running.';
+        unawaited(SyncLog.instance.add('Internet check FAILED'));
       }
     } finally {
       if (!_closed && generation == _settingsGeneration) {
@@ -208,12 +216,14 @@ class StationSession extends ChangeNotifier {
   Future<bool> _showFreshAlert(int id, TrafficEntry entry) async {
     if (!operator.notifications || _closed) return false;
     try {
-      return await _alerts.show(
+      final shown = await _alerts.show(
         id,
         entry,
         effectiveCallsign,
         allReports: operator.allReports,
       );
+      if (shown) unawaited(SyncLog.instance.add('Alert sent'));
+      return shown;
     } catch (error) {
       debugPrint(
         'CommStat Go traffic notification failed: ${error.runtimeType}',
