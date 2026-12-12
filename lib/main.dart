@@ -156,7 +156,7 @@ class _FieldScreenState extends State<FieldScreen> {
         }
       });
     });
-    unawaited(SyncLog.instance.add('App started').then((_) => logLastExit()));
+    unawaited(SyncLog.instance.add('App started').then((_) => logRecentExits()));
     // Only expected to run unbroken while background operation is on.
     _heartbeat = Timer.periodic(SyncLog.beat, (_) => _beat());
     _lifecycle = AppLifecycleListener(

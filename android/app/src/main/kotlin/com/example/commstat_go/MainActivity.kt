@@ -12,6 +12,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PowerManager
+import androidx.annotation.RequiresApi
 import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -78,7 +79,7 @@ class MainActivity : FlutterActivity() {
                         KeepAliveService.pulseWakeLock(this)
                         reply.success(null)
                     }
-                    "lastExit" -> reply.success(lastExit())
+                    "recentExits" -> reply.success(recentExits())
                     "batterySettings" -> {
                         try {
                             startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
@@ -148,12 +149,16 @@ class MainActivity : FlutterActivity() {
         super.onDestroy()
     }
 
-    /** Why Android ended the previous run, to explain late alerts. */
-    private fun lastExit(): Map<String, Any?>? {
-        if (Build.VERSION.SDK_INT < 30) return null
-        val exit = getSystemService(ActivityManager::class.java)
-            .getHistoricalProcessExitReasons(packageName, 0, 1)
-            .firstOrNull() ?: return null
+    /** Why Android ended recent runs, to explain late alerts. Newest first. */
+    private fun recentExits(): List<Map<String, Any?>> {
+        if (Build.VERSION.SDK_INT < 30) return emptyList()
+        return getSystemService(ActivityManager::class.java)
+            .getHistoricalProcessExitReasons(packageName, 0, 6)
+            .map(::describeExit)
+    }
+
+    @RequiresApi(30)
+    private fun describeExit(exit: ApplicationExitInfo): Map<String, Any?> {
         val reason = when (exit.reason) {
             ApplicationExitInfo.REASON_USER_REQUESTED -> "closed by user or system settings"
             ApplicationExitInfo.REASON_USER_STOPPED -> "stopped by user"

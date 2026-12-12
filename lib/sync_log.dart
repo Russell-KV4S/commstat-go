@@ -82,20 +82,29 @@ String describeSyncError(Object error) => switch (error) {
   _ => '${error.runtimeType}',
 };
 
-/// Records why Android ended the app last time (Android 11 and later).
-Future<void> logLastExit() async {
+/// Records why Android ended the app on recent runs (Android 11 and later).
+/// Each exit is written once.
+Future<void> logRecentExits() async {
   try {
-    final exit = await const MethodChannel(
+    final exits = await const MethodChannel(
       'com.commstatgo/background',
-    ).invokeMapMethod<String, Object?>('lastExit');
-    final at = exit?['time'], reason = exit?['reason'];
-    if (at is! int || reason is! String) return;
-    final time = DateTime.fromMillisecondsSinceEpoch(at);
-    final detail = exit?['detail'];
-    await SyncLog.instance.add(
-      'Last closed ${formatSyncLine(time, reason)}'
-      '${detail is String && detail.isNotEmpty ? ' ($detail)' : ''}',
-    );
+    ).invokeListMethod<Map<Object?, Object?>>('recentExits');
+    if (exits == null) return;
+    final prefs = await SharedPreferences.getInstance();
+    var newest = prefs.getInt('sync_log_last_exit') ?? 0;
+    // Android lists the newest first.
+    for (final exit in exits.reversed) {
+      final at = exit['time'], reason = exit['reason'];
+      if (at is! int || reason is! String || at <= newest) continue;
+      newest = at;
+      final time = DateTime.fromMillisecondsSinceEpoch(at);
+      final detail = exit['detail'];
+      await SyncLog.instance.add(
+        'Was closed ${formatSyncLine(time, reason)}'
+        '${detail is String && detail.isNotEmpty ? ' ($detail)' : ''}',
+      );
+    }
+    await prefs.setInt('sync_log_last_exit', newest);
   } on MissingPluginException {
     // Not Android.
   } on PlatformException {
