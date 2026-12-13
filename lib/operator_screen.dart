@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'alert_sounds.dart';
 import 'background_mode.dart';
 import 'operator_options.dart';
 import 'station_session.dart';
@@ -127,6 +128,7 @@ class _OperatorScreenState extends State<OperatorScreen> {
                   ? null
                   : (next) => setState(() => _allReports = next),
             ),
+            const AlertSoundsTile(),
             SwitchListTile(
               title: const Text('CommStat backbone'),
               subtitle: const Text(

@@ -1,4 +1,6 @@
 # CommStat Go — Project Specification & Engineering Guide
+
+> 0.9.28+57 (2026-12-13): **Notification sounds** (Notifications and backbone) lists priority StatReps, all StatReps, bulletins and callsign mentions with their current sound; tapping one opens that Android notification channel's settings, where the sound (built-in or the user's own) is chosen (`lib/alert_sounds.dart`, `AppEngine.kt`). Android 8+ only; checked on the emulator.
 > **Desktop CommStat reference:** the desktop app source is `C:\Users\owner\OneDrive\Amateur Radio\COMMSTAT\commstat` (Python; `little_gucci.py`, `rfi.py`, `commsrvr_client.py`). The copy that used to sit in this folder was removed on December 11, 2026.
 > 0.9.21+50 (December 11, 2026): DIRECTED.TXT stays hidden until 10 taps on the About logo, and that unlock is now documented in the README, store listing, tester guide and Play review notes (Google Play bars undocumented features).
 > 0.9.19+48 (December 11, 2026): the StatRep and message delivery choice (Radio / Radio + Internet / Internet) is remembered; replies still start on the channel they arrived on.

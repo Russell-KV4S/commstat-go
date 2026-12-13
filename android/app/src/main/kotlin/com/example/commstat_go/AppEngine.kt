@@ -10,6 +10,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.RingtoneManager
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
@@ -35,7 +36,6 @@ internal class AppEngine private constructor(private val context: Context) {
 
     val directedFile = DirectedFileAccess(context) { activity }
     private var permissionReply: MethodChannel.Result? = null
-    private val createdChannels = mutableSetOf<String>()
     private val notificationManager get() = context.getSystemService(NotificationManager::class.java)
     private val backgroundChannel =
         MethodChannel(engine.dartExecutor.binaryMessenger, "com.commstatgo/background")
@@ -133,7 +133,57 @@ internal class AppEngine private constructor(private val context: Context) {
                     reply.success(null)
                 }
             }
+            "sounds" -> {
+                if (Build.VERSION.SDK_INT < 26) {
+                    reply.success(null)
+                } else {
+                    reply.success(CHANNEL_NAMES.keys.associateWith(::soundName))
+                }
+            }
+            "soundSettings" -> openSoundSettings(call.arguments as? String, reply)
             else -> reply.notImplemented()
+        }
+    }
+
+    /** A channel keeps the sound the user picked, so creating it again is harmless. */
+    @RequiresApi(26)
+    private fun ensureChannel(category: String): NotificationChannel {
+        notificationManager.getNotificationChannel(category)?.let { return it }
+        val channel = NotificationChannel(category, CHANNEL_NAMES[category], NotificationManager.IMPORTANCE_HIGH)
+        notificationManager.createNotificationChannel(channel)
+        return notificationManager.getNotificationChannel(category) ?: channel
+    }
+
+    @RequiresApi(26)
+    private fun soundName(category: String): String {
+        val channel = ensureChannel(category)
+        if (channel.importance == NotificationManager.IMPORTANCE_NONE) return "Turned off"
+        val sound = channel.sound
+        if (channel.importance < NotificationManager.IMPORTANCE_DEFAULT || sound == null || sound.toString().isEmpty()) {
+            return "Silent"
+        }
+        return try {
+            RingtoneManager.getRingtone(context, sound)?.getTitle(context) ?: "Custom sound"
+        } catch (_: Exception) {
+            "Custom sound"
+        }
+    }
+
+    private fun openSoundSettings(category: String?, reply: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < 26 || category == null || category !in CHANNEL_NAMES) {
+            reply.error("settings_unavailable", "Sound settings are not available on this phone.", null)
+            return
+        }
+        try {
+            ensureChannel(category)
+            activity!!.startActivity(
+                Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                    .putExtra(Settings.EXTRA_CHANNEL_ID, category)
+            )
+            reply.success(null)
+        } catch (error: Exception) {
+            reply.error("settings_unavailable", "Sound settings could not be opened.", null)
         }
     }
 
@@ -195,13 +245,7 @@ internal class AppEngine private constructor(private val context: Context) {
     private fun showAlert(id: Int, category: String, title: String, text: String) {
         val manager = notificationManager
         if (!manager.areNotificationsEnabled()) return
-        val channelName = when (category) {
-            "priority" -> "Priority StatReps"
-            "statreps" -> "All StatReps"
-            "bulletins" -> "Bulletins"
-            "mentions" -> "Callsign mentions"
-            else -> return
-        }
+        if (category !in CHANNEL_NAMES) return
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                 Intent.FLAG_ACTIVITY_CLEAR_TOP or
@@ -209,9 +253,7 @@ internal class AppEngine private constructor(private val context: Context) {
         }
         val openApp = PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE)
         val builder = if (Build.VERSION.SDK_INT >= 26) {
-            if (createdChannels.add(category)) {
-                manager.createNotificationChannel(NotificationChannel(category, channelName, NotificationManager.IMPORTANCE_HIGH))
-            }
+            ensureChannel(category)
             Notification.Builder(context, category)
         } else {
             @Suppress("DEPRECATION")
@@ -231,6 +273,12 @@ internal class AppEngine private constructor(private val context: Context) {
 
     companion object {
         private const val PERMISSIONS_REQUEST = 410
+        private val CHANNEL_NAMES = mapOf(
+            "priority" to "Priority StatReps",
+            "statreps" to "All StatReps",
+            "bulletins" to "Bulletins",
+            "mentions" to "Callsign mentions",
+        )
         private var current: AppEngine? = null
 
         /** Main thread only. */
