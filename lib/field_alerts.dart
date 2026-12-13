@@ -46,6 +46,10 @@ class FieldAlerts {
         'StatRep from ${entry.sender}',
       ),
       TrafficKind.bulletin => ('bulletins', 'Bulletin from ${entry.sender}'),
+      TrafficKind.message when addressed => (
+        'messages',
+        'Message from ${entry.sender}',
+      ),
       _ when addressed => ('mentions', 'Callsign mention from ${entry.sender}'),
       _ => ('', ''),
     };

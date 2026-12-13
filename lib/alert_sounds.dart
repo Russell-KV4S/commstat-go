@@ -10,6 +10,7 @@ const alertTypes = [
   ('priority', 'Priority StatReps', Icons.priority_high),
   ('statreps', 'All StatReps', Icons.assignment_outlined),
   ('bulletins', 'Bulletins', Icons.campaign_outlined),
+  ('messages', 'Messages', Icons.mail_outline),
   ('mentions', 'Callsign mentions', Icons.alternate_email),
 ];
 

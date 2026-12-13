@@ -111,7 +111,7 @@ class _OperatorScreenState extends State<OperatorScreen> {
             SwitchListTile(
               title: const Text('On-device alerts'),
               subtitle: const Text(
-                'Priority StatReps, bulletins, and callsign mentions when new traffic arrives.',
+                'Priority StatReps, bulletins, messages to you, and callsign mentions when new traffic arrives.',
               ),
               value: _notifications,
               onChanged: _saving

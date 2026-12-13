@@ -34,7 +34,13 @@ void main() {
       await tester.tap(find.text(name));
       await tester.pumpAndSettle();
     }
-    expect(opened, ['priority', 'statreps', 'bulletins', 'mentions']);
+    expect(opened, [
+      'priority',
+      'statreps',
+      'bulletins',
+      'messages',
+      'mentions',
+    ]);
   });
 
   testWidgets('the entry is hidden where sounds cannot be set', (tester) async {
