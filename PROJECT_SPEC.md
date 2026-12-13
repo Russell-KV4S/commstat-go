@@ -1,5 +1,7 @@
 # CommStat Go — Project Specification & Engineering Guide
 
+> 0.9.30+59 (2026-12-13): when the backbone does not confirm a published item, the app now shows the server's reply (long `ERR::` texts were hidden behind the generic message).
+
 > 0.9.29+58 (2026-12-13): **Messages** are their own alert type and sound, apart from callsign mentions. A `MSG` addressed to the operator (or naming the callsign) alerts on the `messages` channel; other directed traffic naming the callsign stays on `mentions`.
 
 > 0.9.28+57 (2026-12-13): **Notification sounds** (Notifications and backbone) lists priority StatReps, all StatReps, bulletins and callsign mentions with their current sound; tapping one opens that Android notification channel's settings, where the sound (built-in or the user's own) is chosen (`lib/alert_sounds.dart`, `AppEngine.kt`). Android 8+ only; checked on the emulator.

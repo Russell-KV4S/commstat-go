@@ -176,14 +176,25 @@ class BackboneClient {
         'data': '${direct ? 'DM:' : ''}$stamp\t0\t0\t30\t${report.raw}',
       },
     )).trim();
+    return publishedId(reply);
+  }
+
+  /// The id the server gave a published item. Anything else is a refusal, and
+  /// the server's own words are passed on so the operator can see why.
+  static int publishedId(String reply) {
     final id = int.tryParse(reply);
-    if (id == null || id <= 0) {
-      if (reply.startsWith('ERR::') && reply.length <= 160) {
-        throw StateError(reply.substring(5).trim());
-      }
-      throw StateError('The backbone did not confirm publication.');
-    }
-    return id;
+    if (id != null && id > 0) return id;
+    final refused = reply.startsWith('ERR::');
+    var said = (refused ? reply.substring(5) : reply)
+        .replaceAll(RegExp(r'<[^>]*>|\s+'), ' ')
+        .replaceAll(RegExp(r' {2,}'), ' ')
+        .trim();
+    if (said.length > 200) said = '${said.substring(0, 200)}...';
+    if (refused && said.isNotEmpty) throw StateError(said);
+    throw StateError(
+      'The backbone did not confirm publication. '
+      '${said.isEmpty ? 'Its reply was empty.' : 'It replied: $said'}',
+    );
   }
 
   Future<String> _request(Uri url, {Map<String, String>? fields}) async {
@@ -194,7 +205,7 @@ class BackboneClient {
           : client.postUrl(url));
       request.followRedirects = false;
       request.headers.set(HttpHeaders.acceptHeader, 'text/plain');
-      request.headers.set(HttpHeaders.userAgentHeader, 'CommStat Go/0.9.29');
+      request.headers.set(HttpHeaders.userAgentHeader, 'CommStat Go/0.9.30');
       if (fields != null) {
         final payload = utf8.encode(
           fields.entries
