@@ -1,5 +1,7 @@
 # CommStat Go — Project Specification & Engineering Guide
 
+> 0.9.31+60 (2026-12-13): the backbone request now reports desktop CommStat 6.0 (`db=49`, `build=116`), matching the updated reference desktop.
+
 > 0.9.30+59 (2026-12-13): when the backbone does not confirm a published item, the app now shows the server's reply (long `ERR::` texts were hidden behind the generic message).
 
 > 0.9.29+58 (2026-12-13): **Messages** are their own alert type and sound, apart from callsign mentions. A `MSG` addressed to the operator (or naming the callsign) alerts on the `messages` channel; other directed traffic naming the callsign stays on `mentions`.
@@ -104,7 +106,7 @@ CommStat Go is an independent, offline-first Flutter mobile field companion for 
   - **Direct Internet (`DM:`):** Direct messages sent to `datafeed-808585.php` are prefixed with `DM:` (`DM:<utc>\t0\t0\t30\t<raw>`). **Radio + Internet** is offered for any target (0.9.14, owner request); a reply defaults to the channel the message arrived on. Before 0.9.14 it was `@GROUP` only, matching the desktop app.
 - **Brevity V2.0 (`lib/brevity.dart`):** 8-char `[123459][A-Z]{7}` (`list`, `event`, `phase`, `severity`, `impact`, `response`, `source`, `station`). Uses `assets/brevity/{1,2,3,4,5,9}.json`. Narratives `> 60` chars (e.g., List 9 Bible verses) are displayed in `BrevityDecodedView`.
 - **CommStat Backbone (`lib/backbone.dart`):**
-  - Pull: `GET https://commstat.app/heartbeat-808585.php?cs=<CALL>&id=<data>&msg=<msg>&qrz=0&db=45&build=114&version=5.9.2`. Administrative `::STATREP-DELETE::`, `::MESSAGE-DELETE::`, and `::DELIVERED::` records advance cursors without mutating local history.
+  - Pull: `GET https://commstat.app/heartbeat-808585.php?cs=<CALL>&id=<data>&msg=<msg>&qrz=0&db=49&build=116&version=6.0`. Administrative `::STATREP-DELETE::`, `::MESSAGE-DELETE::`, and `::DELIVERED::` records advance cursors without mutating local history.
   - Publish: `POST https://commstat.app/datafeed-808585.php` (`cs`, `data`); returns positive integer `serverId` or `ERR::...`.
 
 ---

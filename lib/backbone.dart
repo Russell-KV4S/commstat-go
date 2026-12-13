@@ -119,7 +119,7 @@ class BackboneClient {
 
   /// The desktop database version this client reports. The server answers an
   /// older number with a `db_update` instead of traffic.
-  int _database = 47;
+  int _database = 49;
 
   static final _databaseUpdate = RegExp(r'^db_update\s+db:\s*(\d+)');
 
@@ -144,8 +144,8 @@ class BackboneClient {
         'qrz': '0',
         // Request the feed profile used by the reference desktop release.
         'db': '$_database',
-        'build': '114',
-        'version': '5.9.2',
+        'build': '116',
+        'version': '6.0',
       },
     );
       final reply = (await (transport ?? _request)(url)).trim();
@@ -205,7 +205,7 @@ class BackboneClient {
           : client.postUrl(url));
       request.followRedirects = false;
       request.headers.set(HttpHeaders.acceptHeader, 'text/plain');
-      request.headers.set(HttpHeaders.userAgentHeader, 'CommStat Go/0.9.30');
+      request.headers.set(HttpHeaders.userAgentHeader, 'CommStat Go/0.9.31');
       if (fields != null) {
         final payload = utf8.encode(
           fields.entries

@@ -9,12 +9,12 @@ void main() {
       transport: (url) async {
         final db = url.queryParameters['db']!;
         asked.add(db);
-        return db == '48' ? '1' : 'db_update\ndb:  48\nsql: SELECT 1;';
+        return db == '50' ? '1' : 'db_update\ndb:  50\nsql: SELECT 1;';
       },
     );
     final batch = await client.fetch('N0TST', (data: 0, messages: 0));
     expect(batch.records, isEmpty);
-    expect(asked, ['47', '48']);
+    expect(asked, ['49', '50']);
   });
 
   test('reads delete notices and ignores global id 0', () {
