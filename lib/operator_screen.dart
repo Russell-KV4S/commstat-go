@@ -212,6 +212,11 @@ class _OperatorScreenState extends State<OperatorScreen> {
               if (session.syncingBackbone) const LinearProgressIndicator(),
               if (session.backboneStatus case final status?)
                 ListTile(title: Text(status)),
+              if (session.backboneQuiet case final quiet?)
+                ListTile(
+                  leading: const Icon(Icons.warning_amber),
+                  title: Text(quiet),
+                ),
               if (last != null)
                 ListTile(
                   title: const Text('Last backbone sync'),

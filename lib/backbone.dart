@@ -111,6 +111,16 @@ class BackboneBatch {
   }
 }
 
+/// How long checks may bring nothing new before the operator is warned. An old
+/// release is answered like a quiet net, so only the length tells them apart.
+const backboneQuietLimit = Duration(hours: 12);
+
+String? backboneQuietWarning(DateTime lastNew, DateTime now) =>
+    now.difference(lastNew) < backboneQuietLimit
+    ? null
+    : 'Nothing new from the backbone in ${now.difference(lastNew).inHours} '
+          'hours. If others are active, CommStat Go may need an update.';
+
 class BackboneClient {
   BackboneClient({this.transport});
 
@@ -191,6 +201,13 @@ class BackboneClient {
         .trim();
     if (said.length > 200) said = '${said.substring(0, 200)}...';
     if (refused && said.isNotEmpty) throw StateError(said);
+    // What the server answered when it stopped serving an older release.
+    if (said == '0') {
+      throw StateError(
+        'The server did not accept it (it replied 0). It may require a newer '
+        'CommStat version; check for an app update.',
+      );
+    }
     throw StateError(
       'The backbone did not confirm publication. '
       '${said.isEmpty ? 'Its reply was empty.' : 'It replied: $said'}',
@@ -205,7 +222,7 @@ class BackboneClient {
           : client.postUrl(url));
       request.followRedirects = false;
       request.headers.set(HttpHeaders.acceptHeader, 'text/plain');
-      request.headers.set(HttpHeaders.userAgentHeader, 'CommStat Go/0.9.31');
+      request.headers.set(HttpHeaders.userAgentHeader, 'CommStat Go/0.9.32');
       if (fields != null) {
         final payload = utf8.encode(
           fields.entries

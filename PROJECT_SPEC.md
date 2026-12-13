@@ -1,5 +1,7 @@
 # CommStat Go — Project Specification & Engineering Guide
 
+> 0.9.32+61 (2026-12-13): warns when the backbone replies `0` to a send, and after 12 hours of checks with nothing new (either can mean the app is behind the desktop release).
+
 > 0.9.31+60 (2026-12-13): the backbone request now reports desktop CommStat 6.0 (`db=49`, `build=116`), matching the updated reference desktop.
 
 > 0.9.30+59 (2026-12-13): when the backbone does not confirm a published item, the app now shows the server's reply (long `ERR::` texts were hidden behind the generic message).

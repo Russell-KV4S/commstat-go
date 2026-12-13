@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/foundation.dart';
 
 import 'backbone.dart';
@@ -42,7 +43,7 @@ class StationSession extends ChangeNotifier {
   String rigCallsign = '';
   String get effectiveCallsign =>
       operator.callsign.isEmpty ? rigCallsign : operator.callsign;
-  String? storageError, backboneStatus;
+  String? storageError, backboneStatus, backboneQuiet;
   DateTime? lastBackboneSync;
   bool initialized = false, syncingBackbone = false;
   bool _closed = false, _visible = true, _backgroundEnabled = false;
@@ -146,6 +147,7 @@ class StationSession extends ChangeNotifier {
       _settingsGeneration++;
       syncingBackbone = false;
       backboneStatus = null;
+      backboneQuiet = null;
       lastBackboneSync = null;
     }
     operator = next;
@@ -189,6 +191,7 @@ class StationSession extends ChangeNotifier {
       final added = await log.storeBackbone(callsign, batch);
       if (_closed || generation != _settingsGeneration) return;
       lastBackboneSync = DateTime.now();
+      await _checkQuiet(hasNew: batch.records.isNotEmpty);
       _failures = 0;
       _retry?.cancel();
       unawaited(
@@ -226,6 +229,31 @@ class StationSession extends ChangeNotifier {
         syncingBackbone = false;
         notifyListeners();
       }
+    }
+  }
+
+  /// Remembers when the backbone last sent anything, across restarts.
+  Future<void> _checkQuiet({required bool hasNew}) async {
+    const key = 'backbone_last_new';
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final now = DateTime.now();
+      final stored = prefs.getInt(key);
+      if (hasNew || stored == null) {
+        await prefs.setInt(key, now.millisecondsSinceEpoch);
+        backboneQuiet = null;
+        return;
+      }
+      final warning = backboneQuietWarning(
+        DateTime.fromMillisecondsSinceEpoch(stored),
+        now,
+      );
+      if (warning != null && backboneQuiet == null) {
+        unawaited(SyncLog.instance.add(warning));
+      }
+      backboneQuiet = warning;
+    } catch (_) {
+      // Only a hint; the check itself succeeded.
     }
   }
 

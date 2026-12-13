@@ -701,6 +701,18 @@ class _FieldScreenState extends State<FieldScreen> {
                     ),
                   ),
                   if (_importing) const LinearProgressIndicator(),
+                  if (_session.operator.backbone)
+                    if (_session.backboneQuiet case final quiet?)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 4,
+                        ),
+                        child: Text(
+                          quiet,
+                          style: TextStyle(color: scheme.error),
+                        ),
+                      ),
                   if (_session.storageError case final error?)
                     Padding(
                       padding: const EdgeInsets.symmetric(
