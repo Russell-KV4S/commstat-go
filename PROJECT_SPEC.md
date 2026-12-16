@@ -1,5 +1,7 @@
 # CommStat Go — Project Specification & Engineering Guide
 
+> 0.9.33+62 (2026-12-16): desktop build 118 came out and the server answered every check with `program_update`. The backbone client now adopts the build number the server names (as it already did for `db_version`) and retries; nothing is downloaded or run.
+
 > 0.9.32+61 (2026-12-13): warns when the backbone replies `0` to a send, and after 12 hours of checks with nothing new (either can mean the app is behind the desktop release).
 
 > 0.9.31+60 (2026-12-13): the backbone request now reports desktop CommStat 6.0 (`db=49`, `build=116`), matching the updated reference desktop.

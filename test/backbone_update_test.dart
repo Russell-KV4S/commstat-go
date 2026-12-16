@@ -17,6 +17,34 @@ void main() {
     expect(asked, ['49', '50']);
   });
 
+  test('adopts the build number the server asks for', () async {
+    final asked = <String>[];
+    final client = BackboneClient(
+      transport: (url) async {
+        final build = url.queryParameters['build']!;
+        asked.add(build);
+        return build == '130'
+            ? '1'
+            : 'program_update\nbuild:  130\nurl: https://example.invalid/x.zip';
+      },
+    );
+    final batch = await client.fetch('N0TST', (data: 0, messages: 0));
+    expect(batch.records, isEmpty);
+    expect(asked, ['118', '130']);
+    await client.fetch('N0TST', (data: 0, messages: 0));
+    expect(asked, ['118', '130', '130']);
+  });
+
+  test('does not go back to an older build', () async {
+    final client = BackboneClient(
+      transport: (_) async => 'program_update\nbuild: 100\nurl: x',
+    );
+    expect(
+      client.fetch('N0TST', (data: 0, messages: 0)),
+      throwsA(isA<FormatException>()),
+    );
+  });
+
   test('reads delete notices and ignores global id 0', () {
     final batch = BackboneBatch.parse(
       '20: ::STATREP-DELETE::15\n21: ::MESSAGE-DELETE::7\n22: ::MESSAGE-DELETE::0',

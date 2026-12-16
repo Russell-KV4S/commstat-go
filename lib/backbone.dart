@@ -133,6 +133,12 @@ class BackboneClient {
 
   static final _databaseUpdate = RegExp(r'^db_update\s+db:\s*(\d+)');
 
+  /// The desktop build this client reports. The server answers an older
+  /// number with a `program_update` naming the current build.
+  int _build = 118;
+
+  static final _programUpdate = RegExp(r'^program_update\s+build:\s*(\d+)');
+
   HttpClient? _http;
   HttpClient get _client => _http ??= HttpClient()
     ..connectionTimeout = const Duration(seconds: 8)
@@ -154,18 +160,26 @@ class BackboneClient {
         'qrz': '0',
         // Request the feed profile used by the reference desktop release.
         'db': '$_database',
-        'build': '116',
+        'build': '$_build',
         'version': '6.0',
       },
     );
       final reply = (await (transport ?? _request)(url)).trim();
-      // Only the version is taken from the update; its SQL is desktop-only.
-      final offered = int.tryParse(
-        _databaseUpdate.firstMatch(reply)?[1] ?? '',
-      );
-      if (offered != null && offered > _database && attempt < 3) {
-        _database = offered;
-        continue;
+      // Only the numbers are taken from an update. Its SQL or download is for
+      // the desktop and is never run or fetched here.
+      int? offered(RegExp update) =>
+          int.tryParse(update.firstMatch(reply)?[1] ?? '');
+      if (attempt < 5) {
+        final database = offered(_databaseUpdate);
+        if (database != null && database > _database) {
+          _database = database;
+          continue;
+        }
+        final build = offered(_programUpdate);
+        if (build != null && build > _build) {
+          _build = build;
+          continue;
+        }
       }
       return BackboneBatch.parse(reply);
     }
@@ -222,7 +236,7 @@ class BackboneClient {
           : client.postUrl(url));
       request.followRedirects = false;
       request.headers.set(HttpHeaders.acceptHeader, 'text/plain');
-      request.headers.set(HttpHeaders.userAgentHeader, 'CommStat Go/0.9.32');
+      request.headers.set(HttpHeaders.userAgentHeader, 'CommStat Go/0.9.33');
       if (fields != null) {
         final payload = utf8.encode(
           fields.entries
