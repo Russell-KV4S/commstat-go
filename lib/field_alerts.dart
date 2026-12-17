@@ -15,6 +15,15 @@ class FieldAlerts {
   Future<bool> requestPermission() async =>
       await _channel.invokeMethod<bool>('requestPermission') ?? false;
 
+  /// A headline holding one of the user's alert words.
+  Future<void> showNews(String word, String headline) =>
+      _channel.invokeMethod<void>('show', {
+        'id': headline.hashCode & 0x3fffffff,
+        'category': 'news',
+        'title': 'News: $word',
+        'body': headline,
+      });
+
   Future<bool> show(
     int id,
     TrafficEntry entry,

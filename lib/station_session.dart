@@ -200,7 +200,8 @@ class StationSession extends ChangeNotifier {
           '${_visible ? '' : ' (in background)'}',
         ),
       );
-      if (added.isNotEmpty || batch.records.any((r) => r.deletes != null)) {
+      // A record that only lengthened or removed an item adds nothing.
+      if (batch.records.isNotEmpty) {
         _changed();
       }
       // Show only the latest matching alert during a catch-up batch.
@@ -361,6 +362,11 @@ class StationSession extends ChangeNotifier {
 
   Future<void> markSubmitted(int id) async {
     await log.markSubmitted(id);
+    _changed();
+  }
+
+  Future<void> replaceText(int id, String body, String raw) async {
+    await log.replaceText(id, body, raw);
     _changed();
   }
 

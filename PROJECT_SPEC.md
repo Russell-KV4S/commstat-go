@@ -1,5 +1,7 @@
 # CommStat Go — Project Specification & Engineering Guide
 
+> 0.9.34+63 (2026-12-17): CommStat 6.2 support. Split Mode: the radio and Internet copies of a report, message or incident are merged and the fuller text is kept; new reports can add Internet-only detail. Alert words for the news feed. A link to the desktop user manual. Reports desktop 6.2, build 120, db 51.
+
 > 0.9.33+62 (2026-12-16): desktop build 118 came out and the server answered every check with `program_update`. The backbone client now adopts the build number the server names (as it already did for `db_version`) and retries; nothing is downloaded or run.
 
 > 0.9.32+61 (2026-12-13): warns when the backbone replies `0` to a send, and after 12 hours of checks with nothing new (either can mean the app is behind the desktop release).

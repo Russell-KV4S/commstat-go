@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'advanced_options.dart';
 import 'support_card.dart';
@@ -149,6 +150,28 @@ class _AboutScreenState extends State<AboutScreen> {
                 'license and your net control.',
           ),
           const SizedBox(height: 22),
+          OutlinedButton.icon(
+            onPressed: () async {
+              final messenger = ScaffoldMessenger.of(context);
+              var opened = false;
+              try {
+                opened = await launchUrl(
+                  Uri.parse('https://commstat.app/help.php'),
+                  mode: LaunchMode.externalApplication,
+                );
+              } catch (_) {
+                // No browser to open it with.
+              }
+              if (!opened) {
+                messenger.showSnackBar(
+                  const SnackBar(content: Text('Could not open the manual.')),
+                );
+              }
+            },
+            icon: const Icon(Icons.menu_book_outlined),
+            label: const Text('CommStat desktop user manual'),
+          ),
+          const SizedBox(height: 12),
           OutlinedButton.icon(
             onPressed: () => showLicensePage(
               context: context,

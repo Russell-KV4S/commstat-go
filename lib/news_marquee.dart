@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'field_alerts.dart';
 import 'field_log.dart';
 import 'news_feed.dart';
 
@@ -30,6 +32,41 @@ class NewsMarquee extends ChangeNotifier {
   bool _closed = false, _visible = true;
   Timer? _refreshTimer;
 
+  static const _wordsKey = 'news_keywords', _seenKey = 'news_alerted';
+
+  /// Headlines containing one of these raise a notification.
+  List<String> keywords = const [];
+
+  Future<void> setKeywords(List<String> words) async {
+    keywords = List.unmodifiable(words);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_wordsKey, keywords);
+    if (keywords.isNotEmpty) await FieldAlerts().requestPermission();
+    if (_closed) return;
+    _scheduleRefresh();
+    await _alert(feed?.headlines ?? const []);
+  }
+
+  Future<void> _alert(List<Headline> headlines) async {
+    if (keywords.isEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final seen = <String>{...?prefs.getStringList(_seenKey)};
+      final matches = keywordMatches(headlines, keywords, seen);
+      if (matches.isEmpty) return;
+      final kept = seen.toList();
+      await prefs.setStringList(
+        _seenKey,
+        kept.sublist(kept.length > 200 ? kept.length - 200 : 0),
+      );
+      for (final (headline, word) in matches.take(3)) {
+        await FieldAlerts().showNews(word, headline.title);
+      }
+    } catch (error) {
+      debugPrint('CommStat Go news alert failed: ${error.runtimeType}');
+    }
+  }
+
   void setVisible(bool visible) {
     if (_visible == visible) return;
     _visible = visible;
@@ -39,6 +76,12 @@ class NewsMarquee extends ChangeNotifier {
   Future<void> initialize() async {
     try {
       final saved = await log.loadNews();
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        keywords = prefs.getStringList(_wordsKey) ?? const [];
+      } catch (_) {
+        // The headlines still work without the alert words.
+      }
       if (_closed) return;
       feed = saved;
       _scheduleRefresh();
@@ -52,7 +95,7 @@ class NewsMarquee extends ChangeNotifier {
 
   void _scheduleRefresh() {
     _refreshTimer?.cancel();
-    if (feed == null || !_visible || _closed) return;
+    if (feed == null || (!_visible && keywords.isEmpty) || _closed) return;
     _refreshTimer = Timer.periodic(
       const Duration(minutes: 15),
       (_) => unawaited(refresh()),
@@ -88,7 +131,10 @@ class NewsMarquee extends ChangeNotifier {
       if (_closed || generation != _generation) return;
       final updated = NewsFeed(source, headlines, DateTime.now().toUtc());
       await log.cacheNews(updated);
-      if (!_closed && generation == _generation) feed = updated;
+      if (!_closed && generation == _generation) {
+        feed = updated;
+        await _alert(headlines);
+      }
     } catch (_) {
       if (!_closed && generation == _generation) {
         error = 'Could not refresh the news feed.';
@@ -334,12 +380,16 @@ class _FeedSettingsState extends State<_FeedSettings> {
   late final _url = TextEditingController(
     text: widget.news.feed?.url.toString(),
   );
+  late final _words = TextEditingController(
+    text: widget.news.keywords.join(', '),
+  );
   String? _error;
   bool _saving = false;
 
   @override
   void dispose() {
     _url.dispose();
+    _words.dispose();
     super.dispose();
   }
 
@@ -354,6 +404,10 @@ class _FeedSettingsState extends State<_FeedSettings> {
       _error = null;
     });
     try {
+      await widget.news.setKeywords([
+        for (final word in _words.text.split(','))
+          if (word.trim().isNotEmpty) word.trim(),
+      ]);
       await widget.news.setSource(source);
       if (mounted) Navigator.pop(context);
     } catch (_) {
@@ -394,6 +448,18 @@ class _FeedSettingsState extends State<_FeedSettings> {
                   onPressed: _saving ? null : () => _url.text = preset.value,
                 ),
             ],
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _words,
+            enabled: !_saving,
+            autocorrect: false,
+            decoration: const InputDecoration(
+              labelText: 'Alert words',
+              helperText:
+                  'Notify me when a headline has one. Separate with commas.',
+              helperMaxLines: 2,
+            ),
           ),
         ],
       ),

@@ -9,12 +9,12 @@ void main() {
       transport: (url) async {
         final db = url.queryParameters['db']!;
         asked.add(db);
-        return db == '50' ? '1' : 'db_update\ndb:  50\nsql: SELECT 1;';
+        return db == '52' ? '1' : 'db_update\ndb:  52\nsql: SELECT 1;';
       },
     );
     final batch = await client.fetch('N0TST', (data: 0, messages: 0));
     expect(batch.records, isEmpty);
-    expect(asked, ['49', '50']);
+    expect(asked, ['51', '52']);
   });
 
   test('adopts the build number the server asks for', () async {
@@ -30,9 +30,9 @@ void main() {
     );
     final batch = await client.fetch('N0TST', (data: 0, messages: 0));
     expect(batch.records, isEmpty);
-    expect(asked, ['118', '130']);
+    expect(asked, ['120', '130']);
     await client.fetch('N0TST', (data: 0, messages: 0));
-    expect(asked, ['118', '130', '130']);
+    expect(asked, ['120', '130', '130']);
   });
 
   test('does not go back to an older build', () async {

@@ -279,6 +279,7 @@ internal class AppEngine private constructor(private val context: Context) {
             "bulletins" to "Bulletins",
             "messages" to "Messages",
             "mentions" to "Callsign mentions",
+            "news" to "News alert words",
         )
         private var current: AppEngine? = null
 

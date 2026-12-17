@@ -22,6 +22,41 @@ class Headline {
   Map<String, Object?> toJson() => {'title': title, 'url': link?.toString()};
 }
 
+/// The headlines that contain one of [words] as whole words and were not
+/// reported before, each with the word it matched. Their titles join [seen].
+List<(Headline, String)> keywordMatches(
+  List<Headline> headlines,
+  List<String> words,
+  Set<String> seen,
+) {
+  final patterns = [
+    for (final word in words)
+      if (word.trim().isNotEmpty)
+        (
+          word.trim(),
+          RegExp(
+            '(?<![A-Za-z0-9_])'
+            '${word.trim().replaceAll('’', "'").split(RegExp(r'\s+')).map(RegExp.escape).join(r'\s+')}'
+            '(?![A-Za-z0-9_])',
+            caseSensitive: false,
+          ),
+        ),
+  ];
+  final matches = <(Headline, String)>[];
+  for (final headline in headlines) {
+    if (seen.contains(headline.title)) continue;
+    final text = headline.title.replaceAll('’', "'");
+    for (final (word, pattern) in patterns) {
+      if (pattern.hasMatch(text)) {
+        seen.add(headline.title);
+        matches.add((headline, word));
+        break;
+      }
+    }
+  }
+  return matches;
+}
+
 class NewsFeed {
   const NewsFeed(this.url, this.headlines, this.updated);
   final Uri url;

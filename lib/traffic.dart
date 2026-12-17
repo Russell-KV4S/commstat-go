@@ -77,6 +77,30 @@ class TrafficEntry {
       .replaceAllMapped(RegExp(r'\{([&%^])%3\}'), (match) => '{${match[1]}%}')
       .replaceAll(RegExp(r'\s+'), ' ');
 
+  static final _messageId = RegExp(
+    r'^(?:MSG\s+)?,([^,]+),.*,\{\^%3?\}[+-]?$',
+    caseSensitive: false,
+    dotAll: true,
+  );
+  static final _incidentId = RegExp(
+    r',[^,]*,[^,]*,([^,]+),[01],.*,\{(?:##|F#)\}',
+    caseSensitive: false,
+    dotAll: true,
+  );
+
+  /// The sender's short id of a CommStat item, or null. In Split Mode the radio
+  /// and Internet copies share it while their text differs.
+  String? get splitKey {
+    if (kind == TrafficKind.report) {
+      final id = report?.id ?? '';
+      return id.isEmpty ? null : 'R:${id.toUpperCase()}';
+    }
+    final message = _messageId.firstMatch(body.trim());
+    if (message != null) return 'M:${message[1]!.trim().toUpperCase()}';
+    final incident = _incidentId.firstMatch(body);
+    return incident == null ? null : 'I:${incident[1]!.trim().toUpperCase()}';
+  }
+
   StatRep? get report => kind == TrafficKind.report
       ? StatRep.decode(body, fallbackGrid: grid)
       : null;

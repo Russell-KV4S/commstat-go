@@ -40,6 +40,7 @@ void main() {
       'bulletins',
       'messages',
       'mentions',
+      'news',
     ]);
   });
 

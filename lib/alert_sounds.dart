@@ -12,6 +12,7 @@ const alertTypes = [
   ('bulletins', 'Bulletins', Icons.campaign_outlined),
   ('messages', 'Messages', Icons.mail_outline),
   ('mentions', 'Callsign mentions', Icons.alternate_email),
+  ('news', 'News alert words', Icons.newspaper_outlined),
 ];
 
 /// Each alert type's current sound, or null where the phone has no per-type

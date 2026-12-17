@@ -471,6 +471,9 @@ class FieldLog {
         entry.kind == TrafficKind.report || entry.kind == TrafficKind.bulletin
         ? 600000
         : 30000;
+    // A Split Mode pair can arrive further apart than two copies of one text.
+    final split = entry.splitKey;
+    final window = split == null ? limit : 600000;
     final candidates = await db.rawQuery(
       '''
       SELECT traffic.* FROM traffic
@@ -486,8 +489,8 @@ class FieldLog {
       [
         entry.sender,
         entry.target,
-        time - limit,
-        time + limit,
+        time - window,
+        time + window,
         entry.source.name,
         time,
         entry.source == TrafficSource.directedFile ? entry.source.name : '',
@@ -501,12 +504,30 @@ class FieldLog {
           entry.source == TrafficSource.backbone ||
           previous.source == TrafficSource.backbone;
       final delta = (time - previous.time.millisecondsSinceEpoch).abs();
-      if (delta > (isBackbone ? limit : 30000) ||
-          previous.comparisonBody != wire) {
+      final same = previous.comparisonBody == wire;
+      final splitPair =
+          !same &&
+          split != null &&
+          isBackbone &&
+          previous.splitKey == split &&
+          delta <= window;
+      if (!splitPair &&
+          (!same || delta > (isBackbone ? limit : 30000))) {
         continue;
       }
       final id = row['id'] as int;
       if (identity != null) await _link(db, entry.source, identity, id);
+      // Keep the fuller text of the two, whichever arrived first.
+      if (splitPair &&
+          entry.source == TrafficSource.backbone &&
+          wire.length > previous.comparisonBody.length) {
+        await db.update(
+          'traffic',
+          {'body': entry.body},
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+      }
       if (entry.source == TrafficSource.js8 &&
           previous.direction == Direction.received &&
           previous.source != TrafficSource.js8) {
@@ -529,6 +550,16 @@ class FieldLog {
     if (identity != null) await _link(db, entry.source, identity, id);
     if (StationPin.tracks(entry)) await _observe(db, entry);
     return id;
+  }
+
+  /// Swaps in the longer Internet text of a Split Mode item we sent by radio.
+  Future<void> replaceText(int id, String body, String raw) async {
+    await (await _database).update(
+      'traffic',
+      {'body': body, 'raw': raw},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
   }
 
   Future<void> markPublished(

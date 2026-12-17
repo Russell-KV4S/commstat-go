@@ -29,6 +29,9 @@ class _ReportFormState extends State<ReportForm> {
   final _target = TextEditingController();
   final _grid = TextEditingController();
   final _remarks = TextEditingController();
+
+  /// Split Mode: added to the Internet copy only.
+  final _detail = TextEditingController();
   var _format = ReportFormat.current;
   var _scope = '1';
   var _delivery = _ReportDelivery.radio;
@@ -67,6 +70,7 @@ class _ReportFormState extends State<ReportForm> {
     _target.dispose();
     _grid.dispose();
     _remarks.dispose();
+    _detail.dispose();
     super.dispose();
   }
 
@@ -108,6 +112,18 @@ class _ReportFormState extends State<ReportForm> {
     final body = internet ? encoded.replaceFirst('{&%}', '{&%3}') : encoded;
     final wire = '$sender: $target $body';
     final destination = internet ? 'CommStat' : 'JS8Call';
+    final detail = both ? _detail.text.trim() : '';
+    final fullBody = detail.isEmpty
+        ? body
+        : StatRep(
+            format: report.format,
+            grid: report.grid,
+            scope: report.scope,
+            id: report.id,
+            codes: report.codes,
+            remarks: '${_remarks.text.trim()}\n$detail',
+          ).encodeBody();
+    final fullWire = '$sender: $target $fullBody';
     setState(() {
       _busy = true;
       _error = null;
@@ -158,6 +174,11 @@ class _ReportFormState extends State<ReportForm> {
                       ),
                     ),
                   SelectableText(wire),
+                  if (detail.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    const Text('Internet copy:'),
+                    SelectableText(fullWire),
+                  ],
                 ],
               ),
             ),
@@ -210,10 +231,26 @@ class _ReportFormState extends State<ReportForm> {
             // The radio send already succeeded; an online failure is reported
             // without undoing it.
             try {
-              final serverId = await widget.session.publishToBackbone(
-                entry(Direction.uncertain),
+              final copy = TrafficEntry(
+                time: now,
+                kind: TrafficKind.report,
+                direction: Direction.uncertain,
+                source: TrafficSource.js8,
+                sender: sender,
+                target: target,
+                body: fullBody,
+                raw: fullWire,
+                grid: report.grid,
               );
+              final serverId = await widget.session.publishToBackbone(copy);
               await widget.session.markPublished(pendingId!, serverId);
+              if (detail.isNotEmpty) {
+                await widget.session.replaceText(
+                  pendingId!,
+                  fullBody,
+                  fullWire,
+                );
+              }
             } catch (error) {
               onlineFailure = error is StateError
                   ? error.message.toString()
@@ -451,14 +488,46 @@ class _ReportFormState extends State<ReportForm> {
                   enabled: !_busy,
                   minLines: 2,
                   maxLines: 5,
-                  decoration: const InputDecoration(
-                    labelText: 'Remarks (optional)',
+                  decoration: InputDecoration(
+                    labelText: choice == _ReportDelivery.both
+                        ? 'Remarks, radio and Internet (optional)'
+                        : 'Remarks (optional)',
                   ),
-                  validator: (value) =>
-                      StatRep.wireRemarks(value ?? '').length > 500
-                      ? 'Use at most 500 characters in the encoded remarks'
-                      : null,
+                  validator: (value) {
+                    final limit = switch (choice) {
+                      _ReportDelivery.backbone => 1500,
+                      _ReportDelivery.both when _detail.text.trim().isNotEmpty =>
+                        150,
+                      _ => 500,
+                    };
+                    return StatRep.wireRemarks(value ?? '').length > limit
+                        ? 'Use at most $limit characters in the encoded remarks'
+                        : null;
+                  },
                 ),
+                if (choice == _ReportDelivery.both) ...[
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _detail,
+                    enabled: !_busy,
+                    minLines: 2,
+                    maxLines: 6,
+                    decoration: const InputDecoration(
+                      labelText: 'More detail, Internet only (optional)',
+                      helperText:
+                          'Split Mode: not sent by radio. Remarks are then '
+                          'limited to 150 characters.',
+                      helperMaxLines: 2,
+                    ),
+                    validator: (value) =>
+                        StatRep.wireRemarks(
+                              '${_remarks.text.trim()}\n${value ?? ''}',
+                            ).length >
+                            1500
+                        ? 'Use at most 1500 characters in total'
+                        : null,
+                  ),
+                ],
                 Align(
                   alignment: Alignment.centerRight,
                   child: TextButton.icon(
